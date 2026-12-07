@@ -13,6 +13,17 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
 
+        bool withChar = args.Length > 0 && args[^1] == "--with-char";
+        if (withChar)
+        {
+            args = args[..^1];
+            if (args.Length == 0 || args[0] is not ("--game" or "--send-receiver"))
+            {
+                PrintUsage();
+                return;
+            }
+        }
+
         int holdMs = 0;
         if (args.Length >= 2 && args[^2] == "--hold-ms")
         {
@@ -42,7 +53,7 @@ internal static class Program
             && (args.Length == 4 || (args[4] == "--delay-ms" && int.TryParse(args[5], out int delay) && delay is >= 0 and <= 30000)))
         {
             int delayMs = args.Length == 6 ? int.Parse(args[5]) : 0;
-            SendToReceiver(receiver, Path.GetFullPath(args[3]), delayMs, holdMs);
+            SendToReceiver(receiver, Path.GetFullPath(args[3]), delayMs, holdMs, withChar);
             return;
         }
 
@@ -50,7 +61,7 @@ internal static class Program
         {
             if (args.Length == 3)
             {
-                SendToGame(Path.GetFullPath(args[2]), 0, holdMs);
+                SendToGame(Path.GetFullPath(args[2]), 0, holdMs, withChar);
                 return;
             }
 
@@ -58,7 +69,7 @@ internal static class Program
                 && int.TryParse(args[4], out int gameDelay) && gameDelay is >= 0 and <= 30000
                 && args[5] == "--expect-foreground" && TryParseHwnd(args[6], out nint expectedForeground))
             {
-                SendToGame(Path.GetFullPath(args[2]), gameDelay, holdMs, expectedForeground);
+                SendToGame(Path.GetFullPath(args[2]), gameDelay, holdMs, withChar, expectedForeground);
                 return;
             }
         }
@@ -70,39 +81,20 @@ internal static class Program
         Usage:
           GenshinDialogue.Probe.exe --receiver <receiver-log-path>
           GenshinDialogue.Probe.exe --foreground
-          GenshinDialogue.Probe.exe --send-receiver <HWND> --report <report-path> [--delay-ms <0..30000>] [--hold-ms <0..{MaxHoldMs}>]
-          GenshinDialogue.Probe.exe --game --report <report-path> [--delay-ms <0..30000> --expect-foreground <HWND>] [--hold-ms <0..{MaxHoldMs}>]
+          GenshinDialogue.Probe.exe --send-receiver <HWND> --report <report-path> [--delay-ms <0..30000>] [--hold-ms <0..{MaxHoldMs}>] [--with-char]
+          GenshinDialogue.Probe.exe --game --report <report-path> [--delay-ms <0..30000> --expect-foreground <HWND>] [--hold-ms <0..{MaxHoldMs}>] [--with-char]
         """);
 
-    private static void SendToReceiver(nint hwnd, string reportPath, int delayMs, int holdMs)
+    private static void SendToReceiver(nint hwnd, string reportPath, int delayMs, int holdMs, bool withChar)
     {
         if (delayMs > 0) Thread.Sleep(delayMs);
-        Native.GetCursorPos(out Native.Point mouseBefore);
-        bool visibleBefore = Native.IsWindowVisible(hwnd);
-        bool minimizedBefore = Native.IsIconic(hwnd);
-        nint foregroundBeforeDown = 0;
-        nint foregroundBeforeUp = 0;
-        bool ValidForDown()
-        {
-            bool valid = ReceiverForm.IsReceiverWindow(hwnd);
-            if (valid) foregroundBeforeDown = Native.GetForegroundWindow();
-            return valid;
-        }
-        bool ValidForUp()
-        {
-            if (holdMs > 0) Thread.Sleep(holdMs);
-            bool valid = ReceiverForm.IsReceiverWindow(hwnd);
-            if (valid) foregroundBeforeUp = Native.GetForegroundWindow();
-            return valid;
-        }
-        TapResult result = FKeyTransport.SendTap(hwnd, ValidForDown, ValidForUp);
-        nint foregroundAfter = Native.GetForegroundWindow();
-        Native.GetCursorPos(out Native.Point mouseAfter);
-        WriteReport(reportPath, "Controlled receiver", hwnd, foregroundBeforeDown, foregroundBeforeUp, foregroundAfter,
-            mouseBefore, mouseAfter, visibleBefore, minimizedBefore, Native.IsWindowVisible(hwnd), Native.IsIconic(hwnd), holdMs, result);
+
+        bool IsReceiver() => ReceiverForm.IsReceiverWindow(hwnd);
+        SendAndReport("Controlled receiver", reportPath, hwnd, holdMs, withChar,
+            () => IsReceiver() ? null : "Target is not the controlled receiver.", IsReceiver);
     }
 
-    private static void SendToGame(string reportPath, int delayMs, int holdMs, nint expectedForeground = 0)
+    private static void SendToGame(string reportPath, int delayMs, int holdMs, bool withChar, nint expectedForeground = 0)
     {
         if (delayMs > 0)
         {
@@ -116,14 +108,26 @@ internal static class Program
             return;
         }
 
+        SendAndReport("Genshin one-shot", reportPath, game.Handle, holdMs, withChar,
+            () => game.IsCurrent(out string refusal) ? null : refusal, game.OwnsHandle, expectedForeground);
+    }
+
+    private static void SendAndReport(string label, string reportPath, nint hwnd, int holdMs, bool withChar,
+        Func<string?> checkEligibility, Func<bool> ownsHandle, nint expectedForeground = 0)
+    {
+        string? downRefusal = null;
+        string? charResult = withChar ? "Skipped" : null;
         Native.GetCursorPos(out Native.Point mouseBefore);
-        bool visibleBefore = Native.IsWindowVisible(game.Handle);
-        bool minimizedBefore = Native.IsIconic(game.Handle);
+        bool visibleBefore = Native.IsWindowVisible(hwnd);
+        bool minimizedBefore = Native.IsIconic(hwnd);
         nint foregroundBeforeDown = 0;
+        nint foregroundBeforeChar = 0;
         nint foregroundBeforeUp = 0;
+
         bool CanPress()
         {
-            if (!game.IsCurrent(out reason))
+            downRefusal = checkEligibility();
+            if (downRefusal is not null)
             {
                 return false;
             }
@@ -131,7 +135,7 @@ internal static class Program
             foregroundBeforeDown = Native.GetForegroundWindow();
             if (expectedForeground != 0 && foregroundBeforeDown != expectedForeground)
             {
-                reason = $"Expected foreground {FormatHwnd(expectedForeground)}, observed {FormatHwnd(foregroundBeforeDown)}.";
+                downRefusal = $"Expected foreground {FormatHwnd(expectedForeground)}, observed {FormatHwnd(foregroundBeforeDown)}.";
                 return false;
             }
 
@@ -140,27 +144,67 @@ internal static class Program
         bool CanRelease()
         {
             if (holdMs > 0) Thread.Sleep(holdMs);
-            bool valid = game.OwnsHandle();
-            if (valid) foregroundBeforeUp = Native.GetForegroundWindow();
-            return valid;
+            if (!ownsHandle())
+            {
+                return false;
+            }
+
+            if (withChar)
+            {
+                if (!Native.IsWindowVisible(hwnd) || Native.IsIconic(hwnd))
+                {
+                    charResult = "Skipped because the window is hidden or minimized";
+                }
+                else
+                {
+                    foregroundBeforeChar = Native.GetForegroundWindow();
+                    charResult = expectedForeground != 0 && foregroundBeforeChar != expectedForeground
+                        ? "Skipped because the foreground changed"
+                        : Native.PostFCharacter(hwnd);
+                }
+
+                // A rejected character post still allows key-up at the original window.
+                if (!ownsHandle())
+                {
+                    return false;
+                }
+            }
+
+            foregroundBeforeUp = Native.GetForegroundWindow();
+            return true;
         }
-        TapResult result = FKeyTransport.SendTap(game.Handle, CanPress, CanRelease);
-        if (result.Status == TapStatus.InvalidBeforeDown && reason.Length > 0)
+
+        TapResult result = FKeyTransport.SendTap(hwnd, CanPress, CanRelease);
+        if (result.Status == TapStatus.InvalidBeforeDown && downRefusal is not null)
         {
-            result = result with { Detail = reason };
+            result = result with { Detail = downRefusal };
         }
+
         nint foregroundAfter = Native.GetForegroundWindow();
         Native.GetCursorPos(out Native.Point mouseAfter);
-        WriteReport(reportPath, "Genshin one-shot", game.Handle, foregroundBeforeDown, foregroundBeforeUp, foregroundAfter,
-            mouseBefore, mouseAfter, visibleBefore, minimizedBefore, Native.IsWindowVisible(game.Handle), Native.IsIconic(game.Handle), holdMs, result);
-    }
-
-    private static void WriteReport(string path, string label, nint target, nint foregroundBeforeDown, nint foregroundBeforeUp, nint foregroundAfter,
-        Native.Point mouseBefore, Native.Point mouseAfter, bool visibleBefore, bool minimizedBefore,
-        bool visibleAfter, bool minimizedAfter, int holdMs, TapResult result)
-    {
         string error = result.Win32Error == 0 ? "none" : result.Win32Error.ToString();
-        WriteText(path, $"{label}\r\nTarget HWND: 0x{target.ToInt64():X}\r\nRequested F hold: {holdMs} ms\r\nResult: {result.Status}\r\nWin32 error: {error}\r\nDetail: {result.Detail ?? "none"}\r\nForeground immediately before WM_KEYDOWN: {FormatHwnd(foregroundBeforeDown)}\r\nForeground immediately before WM_KEYUP: {FormatHwnd(foregroundBeforeUp)}\r\nForeground immediately after posts: {FormatHwnd(foregroundAfter)}\r\nForeground preserved through pair: {foregroundBeforeDown != 0 && foregroundBeforeDown == foregroundBeforeUp && foregroundBeforeUp == foregroundAfter}\r\nMouse before: ({mouseBefore.X},{mouseBefore.Y})\r\nMouse after: ({mouseAfter.X},{mouseAfter.Y})\r\nTarget visible before/after: {visibleBefore}/{visibleAfter}\r\nTarget minimized before/after: {minimizedBefore}/{minimizedAfter}\r\n");
+        string charReport = charResult is null
+            ? string.Empty
+            : $"WM_CHAR (U+0046): {charResult}\nForeground before WM_CHAR: {FormatHwnd(foregroundBeforeChar)}\n";
+        bool foregroundPreserved = foregroundBeforeDown != 0 && foregroundBeforeDown == foregroundBeforeUp
+            && foregroundBeforeDown == foregroundAfter && (!withChar || foregroundBeforeDown == foregroundBeforeChar);
+        WriteText(reportPath, $"""
+            {label}
+            Target HWND: 0x{hwnd.ToInt64():X}
+            Requested F hold: {holdMs} ms
+            Result: {result.Status}
+            Win32 error: {error}
+            Detail: {result.Detail ?? "none"}
+            Foreground immediately before WM_KEYDOWN: {FormatHwnd(foregroundBeforeDown)}
+            {charReport}Foreground immediately before WM_KEYUP: {FormatHwnd(foregroundBeforeUp)}
+            Foreground immediately after posts: {FormatHwnd(foregroundAfter)}
+            Foreground preserved through pair: {foregroundPreserved}
+            Mouse before: ({mouseBefore.X},{mouseBefore.Y})
+            Mouse after: ({mouseAfter.X},{mouseAfter.Y})
+            Target visible before/after: {visibleBefore}/{Native.IsWindowVisible(hwnd)}
+            Target minimized before/after: {minimizedBefore}/{Native.IsIconic(hwnd)}
+
+            """);
     }
 
     private static string FormatHwnd(nint handle) => handle == 0 ? "unavailable" : $"0x{handle.ToInt64():X}";
@@ -190,6 +234,7 @@ internal sealed class ReceiverForm : Form
     private const string ReceiverTitlePrefix = "Genshin Dialogue Probe Receiver - F Pair Logger";
     private const int WmKeyDown = 0x0100;
     private const int WmKeyUp = 0x0101;
+    private const int WmChar = 0x0102;
     private readonly TextBox _log;
     private readonly string _logPath;
     private Native.Point? _lastMouse;
@@ -211,7 +256,15 @@ internal sealed class ReceiverForm : Form
 
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg is WmKeyDown or WmKeyUp && m.WParam.ToInt64() == 0x46)
+        long value = m.WParam.ToInt64();
+        string? message = (m.Msg, value) switch
+        {
+            (WmKeyDown, 'F') => "WM_KEYDOWN VK_F",
+            (WmKeyUp, 'F') => "WM_KEYUP VK_F",
+            (WmChar, 'F' or 'f') => $"WM_CHAR U+{value:X4}",
+            _ => null
+        };
+        if (message is not null)
         {
             long bits = m.LParam.ToInt64();
             uint repeat = (uint)(bits & 0xFFFF);
@@ -222,7 +275,7 @@ internal sealed class ReceiverForm : Form
             string movement = _lastMouse is Native.Point last ? $"delta=({point.X - last.X},{point.Y - last.Y})" : "delta=first";
             _lastMouse = point;
             nint foreground = Native.GetForegroundWindow();
-            Append($"{DateTime.Now:HH:mm:ss.fff} {(m.Msg == WmKeyDown ? "WM_KEYDOWN" : "WM_KEYUP")} VK_F repeat={repeat} scan=0x{scan:X2} previous={previous} transition={transition} foreground=0x{foreground.ToInt64():X} receiverVisible={Native.IsWindowVisible(Handle)} receiverMinimized={Native.IsIconic(Handle)} mouse=({point.X},{point.Y}) {movement}\r\n");
+            Append($"{DateTime.Now:HH:mm:ss.fff} {message} repeat={repeat} scan=0x{scan:X2} previous={previous} transition={transition} foreground=0x{foreground.ToInt64():X} receiverVisible={Native.IsWindowVisible(Handle)} receiverMinimized={Native.IsIconic(Handle)} mouse=({point.X},{point.Y}) {movement}\r\n");
         }
         base.WndProc(ref m);
     }
@@ -275,6 +328,29 @@ internal sealed class ForegroundForm : Form
 
 internal static class Native
 {
+    internal static string PostFCharacter(nint hwnd)
+    {
+        const uint WmChar = 0x0102;
+        const int UppercaseF = 'F';
+        uint scan = MapVirtualKeyW(UppercaseF, 0) & 0xFFu;
+        if (scan == 0)
+        {
+            return "Skipped because F has no mapped scan code";
+        }
+
+        nint keyData = (nint)(1u | (scan << 16));
+        return PostMessageW(hwnd, WmChar, UppercaseF, keyData)
+            ? "Queued"
+            : $"PostMessageW failed with Win32 error {Marshal.GetLastPInvokeError()}";
+    }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern uint MapVirtualKeyW(uint code, uint mapType);
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessageW(nint hwnd, uint message, nint wParam, nint lParam);
+
     [StructLayout(LayoutKind.Sequential)]
     internal struct Point
     {

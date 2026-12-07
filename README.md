@@ -60,7 +60,9 @@ Start-Process -FilePath $probe -WindowStyle Hidden -ArgumentList `
 
 Bring the scratch editor to the foreground before the delay expires. Type a marker before the tap and check its text afterward. The sender report shows the foreground HWND and cursor position around the pair. The receiver log shows message order, scan code, and the foreground HWND at delivery.
 
-With a known dialogue ready, `--game --report artifacts/game-tap.log` attempts one F tap. You can add `--delay-ms 20000 --expect-foreground <HWND>` to require a specific window to have focus at key-down. Both sender commands accept a trailing `--hold-ms 120` to space the messages apart during a one-shot timing test. The probe accepts holds from 0 to 250 ms and rechecks the target before key-up. Compare the game UI before and after the tap and record any text or focus changes in the foreground app.
+With a known dialogue ready, `--game --report artifacts/game-tap.log` attempts one F tap. You can add `--delay-ms 20000 --expect-foreground <HWND>` to require a specific window to have focus at key-down. Both sender commands accept `--hold-ms 120` to space the messages apart during a one-shot timing test. The probe accepts holds from 0 to 250 ms and rechecks the target before key-up. Compare the game UI before and after the tap and record any text or focus changes in the foreground app.
+
+Append `--with-char` to either sender command to post one uppercase F character message (`WM_CHAR`, U+0046) between F down and up. Put it after the optional hold argument. The report lists the character post and the foreground HWND before it. The option uses the same verified window for all three messages and sends no activation message.
 
 ## Related implementations
 
@@ -72,10 +74,12 @@ With a known dialogue ready, `--game --report artifacts/game-tap.log` attempts o
 | Check | Result |
 | --- | --- |
 | Controlled background receiver | One `WM_KEYDOWN` then one `WM_KEYUP` for F, with scan code `0x21`, repeat count 1, and both key-up state bits set. The separate editor stayed foreground. Its text stayed `a` through the tap and became `ab` with the next keystroke. The cursor coordinates matched before and after the pair. The probe rejected the editor HWND when it was supplied as a receiver. |
+| Controlled `WM_CHAR` delivery | The receiver logged the explicit uppercase F between key-down and key-up. It also logged a lowercase `f` in the baseline and opt-in runs. The editor stayed foreground through all posts, and the cursor coordinates matched. The probe rejected the editor HWND before key-down and skipped `WM_CHAR` when the editor was supplied as the receiver. |
 | Focused live game, unelevated sender | The verified Genshin window was foreground on a Jahoda line. Windows rejected key-down with Win32 error 5. No pair was queued. The game process was elevated. |
 | Background live game, elevated sender | Genshin Impact 7.2.0 was visible and non-minimized, partly covered by the editor. The client's fullscreen setting was on. Windows queued both messages. The editor retained focus and still read `ab`, and the cursor was unchanged. Jahoda's line did not advance. |
 | Longer background F pair | The controlled receiver logged one pair 128 ms apart for a requested 120 ms hold. The elevated probe then queued a 120 ms pair to Genshin while the editor stayed foreground and blank. The cursor was unchanged and Nefer's line stayed in place. |
 | Direct window delivery | A temporary `SendMessageTimeoutW` probe delivered both messages to the controlled receiver. An elevated 120 ms pair returned successfully from both calls to the verified Genshin window. Nefer's line stayed in place, the foreground editor stayed blank, and the cursor was unchanged. |
+| Live `WM_CHAR` one-shot | The elevated probe queued F down, uppercase F character, and F up to Genshin with no activation message. Flins's dialogue line stayed in place. The scratch editor stayed foreground at all checks, its text stayed `a` during the tap and became `ab` with the next keystroke, and the cursor was unchanged. |
 | Physical F baseline | Physical F advanced that line on the same client. |
 | Highlighted response | Pending. The available dialogue showed ordinary lines. A highlighted response and a complete background dialogue remain unverified. |
 | Tray controls and stop behavior | A controlled window exercised startup Off, menu and hotkey start and stop, hotkey conflict and cleanup, 500 ms spacing, and a two-minute elapsed timeout. Minimization, ambiguity, and closing and replacing the window stopped the run without sending to a replacement. Restoring or replacing the window required an explicit new start. The app registered with `MOD_NOREPEAT`. A physically held chord remains to be checked. |
