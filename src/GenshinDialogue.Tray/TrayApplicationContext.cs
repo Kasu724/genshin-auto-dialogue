@@ -6,6 +6,7 @@ namespace GenshinDialogue.Tray;
 internal sealed class TrayApplicationContext : ApplicationContext
 {
     private readonly ITrayRun _run;
+    private readonly AppPreferences _preferences;
     private readonly NotifyIcon _trayIcon;
     private readonly SettingsWindow _settings;
     private readonly ContextMenuStrip _menu;
@@ -15,11 +16,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly GlobalHotKey _hotKey;
     private bool _disposed;
 
-    public TrayApplicationContext(ITrayRun run)
+    public TrayApplicationContext(ITrayRun run, AppPreferences preferences)
     {
         _run = run ?? throw new ArgumentNullException(nameof(run));
-        bool launchInTray = StartupPreference.ReadLaunchInTray();
-        _settings = new SettingsWindow(launchInTray);
+        _preferences = preferences;
+        _hotKey = new GlobalHotKey(preferences.Shortcut);
+        _settings = new SettingsWindow(preferences, ToggleRun, ChangeShortcut);
         _statusItem = new ToolStripMenuItem { Enabled = false };
         _toggleItem = new ToolStripMenuItem();
         _hotKeyItem = new ToolStripMenuItem { Enabled = false };
@@ -42,18 +44,24 @@ internal sealed class TrayApplicationContext : ApplicationContext
         };
         _toggleItem.Click += (_, _) => ToggleRun();
 
-        _hotKey = new GlobalHotKey();
-        _hotKey.Pressed += (_, _) => ToggleRun();
+        _hotKey.Pressed += (_, _) =>
+        {
+            if (!_settings.IsCapturingShortcut)
+            {
+                ToggleRun();
+            }
+        };
         _run.StatusChanged += RunStatusChanged;
-        RefreshMenu();
+        RefreshShortcut();
+        RefreshRunState();
 
-        if (!launchInTray)
+        if (!preferences.LaunchInTray)
         {
             _settings.ShowFromTray();
         }
     }
 
-    private void RunStatusChanged(object? sender, EventArgs e) => RefreshMenu();
+    private void RunStatusChanged(object? sender, EventArgs e) => RefreshRunState();
 
     private void ToggleRun()
     {
@@ -67,13 +75,31 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
     }
 
-    private void RefreshMenu()
+    private string? ChangeShortcut(Keys shortcut)
+    {
+        if (!_hotKey.TryChange(shortcut, () => _preferences.TrySaveShortcut(shortcut), out string? error))
+        {
+            return error;
+        }
+
+        RefreshShortcut();
+        return null;
+    }
+
+    private void RefreshShortcut()
+    {
+        string shortcut = new KeysConverter().ConvertToInvariantString(_hotKey.Shortcut) ?? string.Empty;
+        _hotKeyItem.Text = _hotKey.IsRegistered
+            ? $"Shortcut: {shortcut}"
+            : $"Shortcut unavailable: {_hotKey.RegistrationError}";
+        _settings.ShowShortcutState(_hotKey.IsRegistered ? null : $"Shortcut unavailable. {_hotKey.RegistrationError}");
+    }
+
+    private void RefreshRunState()
     {
         _statusItem.Text = $"Status: {Truncate(_run.Status, 180)}";
         _toggleItem.Text = _run.IsRunning ? "Stop" : "Start";
-        _hotKeyItem.Text = _hotKey.IsRegistered
-            ? "Shortcut: Ctrl+Alt+F9"
-            : $"Shortcut unavailable: {_hotKey.RegistrationError}";
+        _settings.ShowRunState(_run.IsRunning, _run.Status);
         _trayIcon.Text = Truncate($"Genshin Dialogue: {_run.Status}", 63);
     }
 

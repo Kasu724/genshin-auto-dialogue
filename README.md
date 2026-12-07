@@ -10,9 +10,10 @@ Run `artifacts/win-x64/GenshinDialogue.Tray.exe` after publishing. The self-cont
 
 - Click **Minimize to tray** or use the window's Minimize or Close button to hide Settings. Right-click **Genshin Dialogue** in the Windows notification area or its overflow menu and choose **Open Settings** to bring it back.
 - Enable **Launch directly to the tray** to hide Settings on future launches. The preference saves immediately for your Windows user account.
-- The tray starts **Off**. **Ctrl+Alt+F9** and the tray's **Start** item both attempt an explicit start. This build reports **Off — live background F unverified**.
-- If Windows rejects shortcut registration, the tray shows the registration error and the menu remains available.
-- Use **Quit** in the tray menu to exit and free the shortcut. A second launch in the same Windows session leaves the existing tray instance in place.
+- Use **Start/Stop** in Settings or the tray to control the same run. The indicator is red when **Off** and green when **Running**. This build reports **Off — live background F unverified** when you attempt to start.
+- Click the current **Hotkey** button and press the new shortcut. **Esc** cancels capture. The default is **Ctrl+Alt+F9**. You can use a function key other than **F12**, or hold **Ctrl** or **Alt** with a key. If Windows rejects the new shortcut, the app shows the error and keeps the previous registration.
+- Set **Tap interval (ms)** to change the time before the first tap and between taps on the next run. The default is **500 ms**. The shortcut and interval both save for your Windows user account.
+- Use **Quit** in the tray menu to exit and free the shortcut. A second launch in the same Windows session leaves the existing instance in place.
 
 ## Build and publish
 
@@ -40,7 +41,7 @@ dotnet publish .\src\GenshinDialogue.Tray\GenshinDialogue.Tray.csproj `
 
 The tray checks for one visible, non-minimized top-level window owned by `GenshinImpact.exe`. Each run resolves the target afresh and pins its window handle, process ID, thread ID, and process start time. The sender checks eligibility before key-down and checks that the same window still belongs to the pinned process before key-up.
 
-When enabled in a verified build, a run starts with its first tap after 500 ms and waits 500 ms between taps. The run stops after two minutes, on manual stop, on an invalid or ambiguous target, on minimization, or on a post failure. Restoring or replacing the game window requires a fresh start. Windows can still deliver messages already queued at the time of a stop.
+When enabled in a verified build, a run uses the configured interval before the first tap and between taps. The run stops after two minutes, on manual stop, on an invalid or ambiguous target, on minimization, or on a post failure. Restoring or replacing the game window requires a fresh start. Windows can still deliver messages already queued at the time of a stop.
 
 A tap consists of F key-down and F key-up posted to the verified window using `PostMessageW`. Queue success and a visible game response are separate checks. Win32 error 5 means Windows refused the post. On this PC the unelevated sender received error 5 when targeting the elevated game. The one-shot test used explicit elevation to match the game. [Microsoft documentation on PostMessageW and integrity levels](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-postmessagew)
 
@@ -89,4 +90,5 @@ Use `--with-activate` in place of `--with-char` to test `WM_ACTIVATE` (`WA_ACTIV
 | Physical F baseline | Physical F advanced that line on the same client. |
 | Highlighted response | Pending. The available dialogue showed ordinary lines. A highlighted response and a complete background dialogue remain unverified. |
 | Tray controls and stop behavior | A controlled window exercised startup Off, menu and hotkey start and stop, hotkey conflict and cleanup, 500 ms spacing, and a two-minute elapsed timeout. Minimization, ambiguity, and closing and replacing the window stopped the run without sending to a replacement. Restoring or replacing the window required an explicit new start. The app registered with `MOD_NOREPEAT`. A physically held chord remains to be checked. |
+| Run and timing settings | A controlled receiver verified the red **Start** and green **Stop** states, synchronization with the tray menu, and the configured timing on each new run. A shortcut conflict left the existing registration working. On the published build, the custom hotkey and interval survived relaunch, and the custom hotkey reached the live repeat gate. |
 | Windows x64 publish | The Windows GUI executable registered its notification-area icon. It opened Settings on a default launch, kept the icon active when minimized, and launched directly to the tray after the startup preference was changed. A controlled menu test confirmed **Open Settings** restores the window after minimization or closing. |

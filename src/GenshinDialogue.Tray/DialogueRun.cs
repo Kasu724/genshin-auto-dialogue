@@ -7,17 +7,19 @@ namespace GenshinDialogue.Tray;
 
 internal sealed class DialogueRun : ITrayRun
 {
-    private static readonly TimeSpan TapInterval = TimeSpan.FromMilliseconds(500);
-    private static readonly TimeSpan RunLimit = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan RunLimit = TimeSpan.FromMilliseconds(AppPreferences.RunLimitMilliseconds);
 
+    private readonly AppPreferences _preferences;
     private readonly bool _backgroundInputVerified;
     private readonly Timer _timer = new();
     private readonly Stopwatch _clock = new();
     private GenshinWindow? _target;
+    private TimeSpan _tapInterval;
     private TimeSpan _nextTap;
 
-    public DialogueRun(bool backgroundInputVerified)
+    public DialogueRun(AppPreferences preferences, bool backgroundInputVerified)
     {
+        _preferences = preferences;
         _backgroundInputVerified = backgroundInputVerified;
         _timer.Tick += OnTick;
     }
@@ -46,7 +48,8 @@ internal sealed class DialogueRun : ITrayRun
             return;
         }
 
-        _nextTap = TapInterval;
+        _tapInterval = TimeSpan.FromMilliseconds(_preferences.IntervalMilliseconds);
+        _nextTap = _tapInterval;
         _clock.Restart();
         ScheduleTick();
         SetStatus("Running");
@@ -87,7 +90,7 @@ internal sealed class DialogueRun : ITrayRun
             }
 
             // Schedule from this tap, so a delayed timer never makes up missed taps.
-            _nextTap = _clock.Elapsed + TapInterval;
+            _nextTap = _clock.Elapsed + _tapInterval;
 
             bool CanPress()
             {
