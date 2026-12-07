@@ -8,13 +8,25 @@ internal static class Program
 {
     private const int MaxHoldMs = 250;
 
+    private enum ExtraMessage
+    {
+        None,
+        Character,
+        Activation
+    }
+
     [STAThread]
     private static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
 
-        bool withChar = args.Length > 0 && args[^1] == "--with-char";
-        if (withChar)
+        ExtraMessage extraMessage = args.LastOrDefault() switch
+        {
+            "--with-char" => ExtraMessage.Character,
+            "--with-activate" => ExtraMessage.Activation,
+            _ => ExtraMessage.None
+        };
+        if (extraMessage != ExtraMessage.None)
         {
             args = args[..^1];
             if (args.Length == 0 || args[0] is not ("--game" or "--send-receiver"))
@@ -53,7 +65,7 @@ internal static class Program
             && (args.Length == 4 || (args[4] == "--delay-ms" && int.TryParse(args[5], out int delay) && delay is >= 0 and <= 30000)))
         {
             int delayMs = args.Length == 6 ? int.Parse(args[5]) : 0;
-            SendToReceiver(receiver, Path.GetFullPath(args[3]), delayMs, holdMs, withChar);
+            SendToReceiver(receiver, Path.GetFullPath(args[3]), delayMs, holdMs, extraMessage);
             return;
         }
 
@@ -61,7 +73,7 @@ internal static class Program
         {
             if (args.Length == 3)
             {
-                SendToGame(Path.GetFullPath(args[2]), 0, holdMs, withChar);
+                SendToGame(Path.GetFullPath(args[2]), 0, holdMs, extraMessage);
                 return;
             }
 
@@ -69,7 +81,7 @@ internal static class Program
                 && int.TryParse(args[4], out int gameDelay) && gameDelay is >= 0 and <= 30000
                 && args[5] == "--expect-foreground" && TryParseHwnd(args[6], out nint expectedForeground))
             {
-                SendToGame(Path.GetFullPath(args[2]), gameDelay, holdMs, withChar, expectedForeground);
+                SendToGame(Path.GetFullPath(args[2]), gameDelay, holdMs, extraMessage, expectedForeground);
                 return;
             }
         }
@@ -81,20 +93,20 @@ internal static class Program
         Usage:
           GenshinDialogue.Probe.exe --receiver <receiver-log-path>
           GenshinDialogue.Probe.exe --foreground
-          GenshinDialogue.Probe.exe --send-receiver <HWND> --report <report-path> [--delay-ms <0..30000>] [--hold-ms <0..{MaxHoldMs}>] [--with-char]
-          GenshinDialogue.Probe.exe --game --report <report-path> [--delay-ms <0..30000> --expect-foreground <HWND>] [--hold-ms <0..{MaxHoldMs}>] [--with-char]
+          GenshinDialogue.Probe.exe --send-receiver <HWND> --report <report-path> [--delay-ms <0..30000>] [--hold-ms <0..{MaxHoldMs}>] [--with-char | --with-activate]
+          GenshinDialogue.Probe.exe --game --report <report-path> [--delay-ms <0..30000> --expect-foreground <HWND>] [--hold-ms <0..{MaxHoldMs}>] [--with-char | --with-activate]
         """);
 
-    private static void SendToReceiver(nint hwnd, string reportPath, int delayMs, int holdMs, bool withChar)
+    private static void SendToReceiver(nint hwnd, string reportPath, int delayMs, int holdMs, ExtraMessage extraMessage)
     {
         if (delayMs > 0) Thread.Sleep(delayMs);
 
         bool IsReceiver() => ReceiverForm.IsReceiverWindow(hwnd);
-        SendAndReport("Controlled receiver", reportPath, hwnd, holdMs, withChar,
+        SendAndReport("Controlled receiver", reportPath, hwnd, holdMs, extraMessage,
             () => IsReceiver() ? null : "Target is not the controlled receiver.", IsReceiver);
     }
 
-    private static void SendToGame(string reportPath, int delayMs, int holdMs, bool withChar, nint expectedForeground = 0)
+    private static void SendToGame(string reportPath, int delayMs, int holdMs, ExtraMessage extraMessage, nint expectedForeground = 0)
     {
         if (delayMs > 0)
         {
@@ -108,18 +120,23 @@ internal static class Program
             return;
         }
 
-        SendAndReport("Genshin one-shot", reportPath, game.Handle, holdMs, withChar,
+        SendAndReport("Genshin one-shot", reportPath, game.Handle, holdMs, extraMessage,
             () => game.IsCurrent(out string refusal) ? null : refusal, game.OwnsHandle, expectedForeground);
     }
 
-    private static void SendAndReport(string label, string reportPath, nint hwnd, int holdMs, bool withChar,
+    private static void SendAndReport(string label, string reportPath, nint hwnd, int holdMs, ExtraMessage extraMessage,
         Func<string?> checkEligibility, Func<bool> ownsHandle, nint expectedForeground = 0)
     {
+        bool withChar = extraMessage == ExtraMessage.Character;
+        bool withActivation = extraMessage == ExtraMessage.Activation;
         string? downRefusal = null;
         string? charResult = withChar ? "Skipped" : null;
+        string? activationResult = withActivation ? "Skipped" : null;
         Native.GetCursorPos(out Native.Point mouseBefore);
         bool visibleBefore = Native.IsWindowVisible(hwnd);
         bool minimizedBefore = Native.IsIconic(hwnd);
+        nint foregroundBeforeActivation = 0;
+        nint foregroundAfterActivation = 0;
         nint foregroundBeforeDown = 0;
         nint foregroundBeforeChar = 0;
         nint foregroundBeforeUp = 0;
@@ -132,13 +149,45 @@ internal static class Program
                 return false;
             }
 
-            foregroundBeforeDown = Native.GetForegroundWindow();
-            if (expectedForeground != 0 && foregroundBeforeDown != expectedForeground)
+            nint foreground = Native.GetForegroundWindow();
+            if (expectedForeground != 0 && foreground != expectedForeground)
             {
-                downRefusal = $"Expected foreground {FormatHwnd(expectedForeground)}, observed {FormatHwnd(foregroundBeforeDown)}.";
+                downRefusal = $"Expected foreground {FormatHwnd(expectedForeground)}, observed {FormatHwnd(foreground)}.";
                 return false;
             }
 
+            if (withActivation)
+            {
+                if (foreground == 0 || foreground == hwnd)
+                {
+                    downRefusal = "Activation test requires a separate foreground window.";
+                    return false;
+                }
+
+                foregroundBeforeActivation = foreground;
+                bool activationHandled = Native.TrySendActivationMessage(hwnd, out activationResult);
+                foregroundAfterActivation = Native.GetForegroundWindow();
+                if (!activationHandled)
+                {
+                    downRefusal = "The activation message did not complete. No F messages were posted.";
+                    return false;
+                }
+
+                downRefusal = checkEligibility();
+                if (downRefusal is not null)
+                {
+                    return false;
+                }
+
+                foreground = Native.GetForegroundWindow();
+                if (foregroundBeforeActivation != foregroundAfterActivation || foregroundBeforeActivation != foreground)
+                {
+                    downRefusal = "The foreground changed after WM_ACTIVATE. No F messages were posted.";
+                    return false;
+                }
+            }
+
+            foregroundBeforeDown = foreground;
             return true;
         }
         bool CanRelease()
@@ -183,11 +232,15 @@ internal static class Program
         nint foregroundAfter = Native.GetForegroundWindow();
         Native.GetCursorPos(out Native.Point mouseAfter);
         string error = result.Win32Error == 0 ? "none" : result.Win32Error.ToString();
+        string activationReport = activationResult is null
+            ? string.Empty
+            : $"WM_ACTIVATE (WA_ACTIVE): {activationResult}\nForeground before WM_ACTIVATE: {FormatHwnd(foregroundBeforeActivation)}\nForeground after WM_ACTIVATE: {FormatHwnd(foregroundAfterActivation)}\n";
         string charReport = charResult is null
             ? string.Empty
             : $"WM_CHAR (U+0046): {charResult}\nForeground before WM_CHAR: {FormatHwnd(foregroundBeforeChar)}\n";
         bool foregroundPreserved = foregroundBeforeDown != 0 && foregroundBeforeDown == foregroundBeforeUp
-            && foregroundBeforeDown == foregroundAfter && (!withChar || foregroundBeforeDown == foregroundBeforeChar);
+            && foregroundBeforeDown == foregroundAfter && (!withChar || foregroundBeforeDown == foregroundBeforeChar)
+            && (!withActivation || foregroundBeforeDown == foregroundBeforeActivation && foregroundBeforeDown == foregroundAfterActivation);
         WriteText(reportPath, $"""
             {label}
             Target HWND: 0x{hwnd.ToInt64():X}
@@ -195,7 +248,7 @@ internal static class Program
             Result: {result.Status}
             Win32 error: {error}
             Detail: {result.Detail ?? "none"}
-            Foreground immediately before WM_KEYDOWN: {FormatHwnd(foregroundBeforeDown)}
+            {activationReport}Foreground immediately before WM_KEYDOWN: {FormatHwnd(foregroundBeforeDown)}
             {charReport}Foreground immediately before WM_KEYUP: {FormatHwnd(foregroundBeforeUp)}
             Foreground immediately after posts: {FormatHwnd(foregroundAfter)}
             Foreground preserved through pair: {foregroundPreserved}
@@ -232,12 +285,14 @@ internal static class Program
 internal sealed class ReceiverForm : Form
 {
     private const string ReceiverTitlePrefix = "Genshin Dialogue Probe Receiver - F Pair Logger";
+    private const int WmActivate = 0x0006;
     private const int WmKeyDown = 0x0100;
     private const int WmKeyUp = 0x0101;
     private const int WmChar = 0x0102;
     private readonly TextBox _log;
     private readonly string _logPath;
     private Native.Point? _lastMouse;
+    private bool _ready;
 
     internal ReceiverForm(string logPath)
     {
@@ -251,12 +306,21 @@ internal sealed class ReceiverForm : Form
         string? directory = Path.GetDirectoryName(_logPath);
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
         File.WriteAllText(_logPath, string.Empty);
-        Shown += (_, _) => Append($"Receiver PID: {Environment.ProcessId}\r\nReceiver HWND: 0x{Handle.ToInt64():X}\r\nReceiver title: {Text}\r\nReceiver visible: {Native.IsWindowVisible(Handle)}; minimized: {Native.IsIconic(Handle)}\r\nStart a separate text app, leave it foreground, then run --send-receiver with this HWND.\r\n");
+        Shown += (_, _) =>
+        {
+            Append($"Receiver PID: {Environment.ProcessId}\r\nReceiver HWND: 0x{Handle.ToInt64():X}\r\nReceiver title: {Text}\r\nReceiver visible: {Native.IsWindowVisible(Handle)}; minimized: {Native.IsIconic(Handle)}\r\nStart a separate text app, leave it foreground, then run --send-receiver with this HWND.\r\n");
+            _ready = true;
+        };
     }
 
     protected override void WndProc(ref Message m)
     {
         long value = m.WParam.ToInt64();
+        if (_ready && m.Msg == WmActivate && value == 1 && m.LParam == 0)
+        {
+            Append($"{DateTime.Now:HH:mm:ss.fff} WM_ACTIVATE WA_ACTIVE foreground=0x{Native.GetForegroundWindow().ToInt64():X}\r\n");
+        }
+
         string? message = (m.Msg, value) switch
         {
             (WmKeyDown, 'F') => "WM_KEYDOWN VK_F",
@@ -328,6 +392,24 @@ internal sealed class ForegroundForm : Form
 
 internal static class Native
 {
+    internal static bool TrySendActivationMessage(nint hwnd, out string detail)
+    {
+        const uint WmActivate = 0x0006;
+        const int WaActive = 1;
+        const uint Block = 0x0001;
+        const uint AbortIfHung = 0x0002;
+        const uint ErrorOnExit = 0x0020;
+        const uint TimeoutMs = 250;
+
+        // Wait for the handler before checking foreground and deciding whether to post F.
+        bool handled = SendMessageTimeoutW(hwnd, WmActivate, WaActive, 0, Block | AbortIfHung | ErrorOnExit, TimeoutMs, out _) != 0;
+        detail = handled ? "Handler returned" : $"SendMessageTimeoutW failed or timed out (Win32 {Marshal.GetLastPInvokeError()})";
+        return handled;
+    }
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    private static extern nint SendMessageTimeoutW(nint hwnd, uint message, nint wParam, nint lParam, uint flags, uint timeoutMs, out nuint result);
+
     internal static string PostFCharacter(nint hwnd)
     {
         const uint WmChar = 0x0102;

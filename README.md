@@ -2,7 +2,7 @@
 
 A Windows x64 notification-area utility for testing dialogue interaction with the default **F** binding in Genshin Impact.
 
-**Game repetition is disabled in this build.** On Genshin Impact 7.2.0, Windows queued an elevated background F down/up pair while a separate editor retained focus. The dialogue line stayed in place. A physical F advanced the same line.
+**Game repetition is disabled in this build.** On Genshin Impact 7.2.0, one elevated `WM_ACTIVATE` followed by F down and up advanced an ordinary dialogue line while a separate editor retained focus. The plain F pair and the pair with an explicit F character left dialogue in place.
 
 ## Launch and controls
 
@@ -64,6 +64,8 @@ With a known dialogue ready, `--game --report artifacts/game-tap.log` attempts o
 
 Append `--with-char` to either sender command to post one uppercase F character message (`WM_CHAR`, U+0046) between F down and up. Put it after the optional hold argument. The report lists the character post and the foreground HWND before it. The option uses the same verified window for all three messages and sends no activation message.
 
+Use `--with-activate` in place of `--with-char` to test `WM_ACTIVATE` (`WA_ACTIVE`) followed by F down and up. The probe waits up to 250 ms for the activation handler and rechecks the original foreground window and target before posting F. The report includes the foreground HWND before and after activation. Choose at most one of the two options.
+
 ## Related implementations
 
 - **kingsidelee's C++ tool** samples pixels from the desktop to detect dialogue icons, sends an F pair through `SendInput` every 500 ms during dialogue, and moves and clicks the system mouse for choices. Its keyboard events go through the desktop input stream. [C++ detection and input loop](https://github.com/kingsidelee/genshin-auto-dialogue/blob/4e9fb333ed9083931e8e8b6b53e13c2a17f89fa9/genshin-auto-dialogue.cpp#L98-L189)
@@ -75,11 +77,13 @@ Append `--with-char` to either sender command to post one uppercase F character 
 | --- | --- |
 | Controlled background receiver | One `WM_KEYDOWN` then one `WM_KEYUP` for F, with scan code `0x21`, repeat count 1, and both key-up state bits set. The separate editor stayed foreground. Its text stayed `a` through the tap and became `ab` with the next keystroke. The cursor coordinates matched before and after the pair. The probe rejected the editor HWND when it was supplied as a receiver. |
 | Controlled `WM_CHAR` delivery | The receiver logged the explicit uppercase F between key-down and key-up. It also logged a lowercase `f` in the baseline and opt-in runs. The editor stayed foreground through all posts, and the cursor coordinates matched. The probe rejected the editor HWND before key-down and skipped `WM_CHAR` when the editor was supplied as the receiver. |
+| Controlled activation test | The receiver logged `WM_ACTIVATE` with `WA_ACTIVE` before the F down/up pair. The scratch editor stayed foreground and the cursor coordinates matched. The probe rejected the editor as an activation target and rejected a command combining both optional messages. |
 | Focused live game, unelevated sender | The verified Genshin window was foreground on a Jahoda line. Windows rejected key-down with Win32 error 5. No pair was queued. The game process was elevated. |
 | Background live game, elevated sender | Genshin Impact 7.2.0 was visible and non-minimized, partly covered by the editor. The client's fullscreen setting was on. Windows queued both messages. The editor retained focus and still read `ab`, and the cursor was unchanged. Jahoda's line did not advance. |
 | Longer background F pair | The controlled receiver logged one pair 128 ms apart for a requested 120 ms hold. The elevated probe then queued a 120 ms pair to Genshin while the editor stayed foreground and blank. The cursor was unchanged and Nefer's line stayed in place. |
 | Direct window delivery | A temporary `SendMessageTimeoutW` probe delivered both messages to the controlled receiver. An elevated 120 ms pair returned successfully from both calls to the verified Genshin window. Nefer's line stayed in place, the foreground editor stayed blank, and the cursor was unchanged. |
 | Live `WM_CHAR` one-shot | The elevated probe queued F down, uppercase F character, and F up to Genshin with no activation message. Flins's dialogue line stayed in place. The scratch editor stayed foreground at all checks, its text stayed `a` during the tap and became `ab` with the next keystroke, and the cursor was unchanged. |
+| Live activation one-shot | The elevated probe sent `WM_ACTIVATE` (`WA_ACTIVE`) via `SendMessageTimeoutW` and waited for the handler. It verified that the scratch editor still had focus and posted F down and up. Genshin advanced from Flins's line to Lauma's reply. The scratch editor stayed foreground at all checks, its text stayed `a` during the tap and became `ab` with the next keystroke, and the cursor coordinates matched. |
 | Physical F baseline | Physical F advanced that line on the same client. |
 | Highlighted response | Pending. The available dialogue showed ordinary lines. A highlighted response and a complete background dialogue remain unverified. |
 | Tray controls and stop behavior | A controlled window exercised startup Off, menu and hotkey start and stop, hotkey conflict and cleanup, 500 ms spacing, and a two-minute elapsed timeout. Minimization, ambiguity, and closing and replacing the window stopped the run without sending to a replacement. Restoring or replacing the window required an explicit new start. The app registered with `MOD_NOREPEAT`. A physically held chord remains to be checked. |
