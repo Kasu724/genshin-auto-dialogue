@@ -2,11 +2,12 @@ using System.Windows.Forms;
 
 namespace GenshinDialogue.Tray;
 
-/// <summary>Owns the tray menu and global shortcut for the application's message loop.</summary>
+/// <summary>Owns the settings window, tray menu, and global shortcut.</summary>
 internal sealed class TrayApplicationContext : ApplicationContext
 {
     private readonly ITrayRun _run;
     private readonly NotifyIcon _trayIcon;
+    private readonly SettingsWindow _settings;
     private readonly ContextMenuStrip _menu;
     private readonly ToolStripMenuItem _statusItem;
     private readonly ToolStripMenuItem _toggleItem;
@@ -17,6 +18,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
     public TrayApplicationContext(ITrayRun run)
     {
         _run = run ?? throw new ArgumentNullException(nameof(run));
+        bool launchInTray = StartupPreference.ReadLaunchInTray();
+        _settings = new SettingsWindow(launchInTray);
         _statusItem = new ToolStripMenuItem { Enabled = false };
         _toggleItem = new ToolStripMenuItem();
         _hotKeyItem = new ToolStripMenuItem { Enabled = false };
@@ -24,6 +27,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _menu = new ContextMenuStrip();
         _menu.Items.Add(_statusItem);
         _menu.Items.Add(new ToolStripSeparator());
+        _menu.Items.Add(new ToolStripMenuItem("Open Settings", null, (_, _) => _settings.ShowFromTray()));
         _menu.Items.Add(_toggleItem);
         _menu.Items.Add(_hotKeyItem);
         _menu.Items.Add(new ToolStripSeparator());
@@ -42,6 +46,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _hotKey.Pressed += (_, _) => ToggleRun();
         _run.StatusChanged += RunStatusChanged;
         RefreshMenu();
+
+        if (!launchInTray)
+        {
+            _settings.ShowFromTray();
+        }
     }
 
     private void RunStatusChanged(object? sender, EventArgs e) => RefreshMenu();
@@ -79,6 +88,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             _trayIcon.Visible = false;
             _trayIcon.Dispose();
             _menu.Dispose();
+            _settings.Dispose();
         }
 
         base.Dispose(disposing);

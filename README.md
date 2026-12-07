@@ -6,8 +6,10 @@ A Windows x64 notification-area utility for testing dialogue interaction with th
 
 ## Launch and controls
 
-Run `artifacts/win-x64/GenshinDialogue.Tray.exe` after publishing. The self-contained executable includes the .NET desktop runtime. Look for **Genshin Dialogue** in the Windows notification area, including its overflow menu.
+Run `artifacts/win-x64/GenshinDialogue.Tray.exe` after publishing. The self-contained executable includes the .NET desktop runtime. Settings opens by default.
 
+- Click **Minimize to tray** or use the window's Minimize or Close button to hide Settings. Right-click **Genshin Dialogue** in the Windows notification area or its overflow menu and choose **Open Settings** to bring it back.
+- Enable **Launch directly to the tray** to hide Settings on future launches. The preference saves immediately for your Windows user account.
 - The tray starts **Off**. **Ctrl+Alt+F9** and the tray's **Start** item both attempt an explicit start. This build reports **Off — live background F unverified**.
 - If Windows rejects shortcut registration, the tray shows the registration error and the menu remains available.
 - Use **Quit** in the tray menu to exit and free the shortcut. A second launch in the same Windows session leaves the existing tray instance in place.
@@ -87,4 +89,4 @@ Use `--with-activate` in place of `--with-char` to test `WM_ACTIVATE` (`WA_ACTIV
 | Physical F baseline | Physical F advanced that line on the same client. |
 | Highlighted response | Pending. The available dialogue showed ordinary lines. A highlighted response and a complete background dialogue remain unverified. |
 | Tray controls and stop behavior | A controlled window exercised startup Off, menu and hotkey start and stop, hotkey conflict and cleanup, 500 ms spacing, and a two-minute elapsed timeout. Minimization, ambiguity, and closing and replacing the window stopped the run without sending to a replacement. Restoring or replacing the window required an explicit new start. The app registered with `MOD_NOREPEAT`. A physically held chord remains to be checked. |
-| Windows x64 publish | The Windows GUI executable launched without a console or main window, kept the foreground window unchanged, registered its icon with the Windows Shell, and acquired Ctrl+Alt+F9. A second launch exited cleanly. |
+| Windows x64 publish | The Windows GUI executable registered its notification-area icon. It opened Settings on a default launch, kept the icon active when minimized, and launched directly to the tray after the startup preference was changed. A controlled menu test confirmed **Open Settings** restores the window after minimization or closing. |
