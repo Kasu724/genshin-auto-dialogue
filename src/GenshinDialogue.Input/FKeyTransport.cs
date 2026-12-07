@@ -9,7 +9,9 @@ public enum TapStatus
     InvalidBeforeDown,
     KeyDownFailed,
     InvalidBeforeUp,
-    KeyUpFailed
+    KeyUpFailed,
+    ActivationFailed,
+    ForegroundChanged
 }
 
 public sealed record TapResult(TapStatus Status, int Win32Error = 0, string? Detail = null)
@@ -24,12 +26,27 @@ public static class FKeyTransport
     private const uint MapVkToVsc = 0;
     private const uint WmKeyDown = 0x0100;
     private const uint WmKeyUp = 0x0101;
+    private const uint WmActivate = 0x0006;
+    private const int WaActive = 1;
+    private const uint ActivationTimeoutMs = 250;
+    private const uint ActivationSendFlags = 0x0001 | 0x0002 | 0x0020; // BLOCK | ABORTIFHUNG | ERRORONEXIT
 
     /// <summary>
     /// Sends an adjacent F down/up pair. Validation is performed directly before each post.
     /// The target HWND is never replaced or retried here.
     /// </summary>
-    public static TapResult SendTap(nint window, Func<bool> canPress, Func<bool>? canRelease = null)
+    public static TapResult SendTap(nint window, Func<bool> canPress, Func<bool>? canRelease = null) =>
+        SendTap(window, canPress, canRelease, activateInBackground: false, expectedForeground: 0);
+
+    /// <summary>
+    /// Notifies a background target before posting F. If the foreground changes during the tap,
+    /// the caller must stop the run. Any key-up remains addressed to the original target.
+    /// </summary>
+    public static TapResult SendActivatedTap(nint window, Func<bool> canPress, Func<bool> canRelease, nint expectedForeground = 0) =>
+        SendTap(window, canPress, canRelease, activateInBackground: true, expectedForeground);
+
+    private static TapResult SendTap(nint window, Func<bool> canPress, Func<bool>? canRelease,
+        bool activateInBackground, nint expectedForeground)
     {
         ArgumentNullException.ThrowIfNull(canPress);
         canRelease ??= canPress;
@@ -45,11 +62,34 @@ public static class FKeyTransport
             return new(TapStatus.KeyDownFailed, Marshal.GetLastWin32Error(), "MapVirtualKeyW returned no scan code.");
 
         nint downLParam = (nint)(1u | (scanCode << 16));
-        bool downIsValid;
-        try { downIsValid = canPress(); }
-        catch (Exception ex) { return new(TapStatus.InvalidBeforeDown, Detail: $"Target validation failed: {ex.Message}"); }
-        if (!downIsValid)
-            return new(TapStatus.InvalidBeforeDown, Detail: "Target validation rejected the HWND before key-down.");
+        TapResult? validation = ValidatePress(canPress);
+        if (validation is not null)
+            return validation;
+
+        nint foreground = 0;
+        if (activateInBackground)
+        {
+            foreground = GetForegroundWindow();
+            if (foreground == 0 || (expectedForeground != 0 && foreground != expectedForeground))
+                return new(TapStatus.ForegroundChanged, Detail: "The expected foreground window was unavailable before the tap.");
+
+            if (foreground != window)
+            {
+                if (SendMessageTimeoutW(window, WmActivate, WaActive, 0, ActivationSendFlags, ActivationTimeoutMs, out _) == 0)
+                {
+                    int error = Marshal.GetLastPInvokeError();
+                    return new(TapStatus.ActivationFailed, error,
+                        error == 0 ? "WM_ACTIVATE failed or timed out." : ErrorDetail("WM_ACTIVATE", error));
+                }
+
+                validation = ValidatePress(canPress);
+                if (validation is not null)
+                    return validation;
+
+                if (GetForegroundWindow() != foreground)
+                    return new(TapStatus.ForegroundChanged, Detail: "Foreground changed during activation. No F messages were posted.");
+            }
+        }
 
         if (!PostMessageW(window, WmKeyDown, (nint)VkF, downLParam))
         {
@@ -70,7 +110,23 @@ public static class FKeyTransport
             return new(TapStatus.KeyUpFailed, error, ErrorDetail("PostMessageW(WM_KEYUP)", error));
         }
 
+        if (activateInBackground && GetForegroundWindow() != foreground)
+            return new(TapStatus.ForegroundChanged, Detail: "Foreground changed during F delivery.");
+
         return new(TapStatus.Success);
+    }
+
+    private static TapResult? ValidatePress(Func<bool> canPress)
+    {
+        try
+        {
+            return canPress() ? null
+                : new(TapStatus.InvalidBeforeDown, Detail: "Target validation rejected the HWND before key-down.");
+        }
+        catch (Exception ex)
+        {
+            return new(TapStatus.InvalidBeforeDown, Detail: $"Target validation failed: {ex.Message}");
+        }
     }
 
     private static string ErrorDetail(string api, int error) =>
@@ -82,4 +138,11 @@ public static class FKeyTransport
     [DllImport("user32.dll", EntryPoint = "PostMessageW", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool PostMessageW(nint window, uint message, nint wParam, nint lParam);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    private static extern nint SendMessageTimeoutW(nint window, uint message, nint wParam, nint lParam, uint flags,
+        uint timeoutMs, out nuint result);
 }

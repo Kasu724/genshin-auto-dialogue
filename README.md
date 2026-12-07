@@ -2,7 +2,7 @@
 
 A Windows x64 notification-area utility for testing dialogue interaction with the default **F** binding in Genshin Impact.
 
-**Game repetition is disabled in this build.** On Genshin Impact 7.2.0, one elevated `WM_ACTIVATE` followed by F down and up advanced an ordinary dialogue line while a separate editor retained focus. The plain F pair and the pair with an explicit F character left dialogue in place.
+**Game repetition is disabled in this build.** On Genshin Impact 7.2.0, an elevated `WM_ACTIVATE` followed by F down and up advanced ordinary dialogue in one-shot and repeat probes while a separate editor retained focus. Confirming a highlighted choice and typing during a repeated run remain pending.
 
 ## Launch and controls
 
@@ -43,7 +43,7 @@ The tray checks for one visible, non-minimized top-level window owned by `Genshi
 
 When enabled in a verified build, a run uses the configured interval before the first tap and between taps. The run stops after two minutes, on manual stop, on an invalid or ambiguous target, on minimization, or on a post failure. Restoring or replacing the game window requires a fresh start. Windows can still deliver messages already queued at the time of a stop.
 
-A tap consists of F key-down and F key-up posted to the verified window using `PostMessageW`. Queue success and a visible game response are separate checks. Win32 error 5 means Windows refused the post. On this PC the unelevated sender received error 5 when targeting the elevated game. The one-shot test used explicit elevation to match the game. [Microsoft documentation on PostMessageW and integrity levels](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-postmessagew)
+The repeat controller's guarded transport sends `WM_ACTIVATE` to a background target and waits for the handler. It rechecks the foreground and the pinned target before posting F key-down and key-up. It stops if the foreground changes during the tap. All three messages address the verified game window. Queue success and a visible game response are separate checks. Win32 error 5 means Windows refused delivery. On this PC the unelevated sender received error 5 when targeting the elevated game, so the live probes used explicit elevation. [Microsoft documentation on PostMessageW and integrity levels](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-postmessagew)
 
 During a dialogue, F can confirm the highlighted response. The app cannot detect the end of a dialogue, so F can interact with the world if a run continues past it. HoYoverse has warned about automation that affects game fairness. [Genshin Impact terms](https://genshin.hoyoverse.com/en-us/company/terms)
 
@@ -69,6 +69,8 @@ Append `--with-char` to either sender command to post one uppercase F character 
 
 Use `--with-activate` in place of `--with-char` to test `WM_ACTIVATE` (`WA_ACTIVE`) followed by F down and up. The probe waits up to 250 ms for the activation handler and rechecks the original foreground window and target before posting F. The report includes the foreground HWND before and after activation. Choose at most one of the two options.
 
+The bounded repeat probe uses the same transport as the tray controller. It pins one game window, checks the expected editor HWND on every tap, and stops on a validation or delivery failure. For a known dialogue, use `--activation-run 3 --interval-ms 4000 --delay-ms 10000 --expect-foreground <editor-HWND> --report artifacts/activation-run.log`. Use a count of one for a visible highlighted response. This command sends activation and F down/up without an explicit character message.
+
 ## Related implementations
 
 - **kingsidelee's C++ tool** samples pixels from the desktop to detect dialogue icons, sends an F pair through `SendInput` every 500 ms during dialogue, and moves and clicks the system mouse for choices. Its keyboard events go through the desktop input stream. [C++ detection and input loop](https://github.com/kingsidelee/genshin-auto-dialogue/blob/4e9fb333ed9083931e8e8b6b53e13c2a17f89fa9/genshin-auto-dialogue.cpp#L98-L189)
@@ -87,6 +89,8 @@ Use `--with-activate` in place of `--with-char` to test `WM_ACTIVATE` (`WA_ACTIV
 | Direct window delivery | A temporary `SendMessageTimeoutW` probe delivered both messages to the controlled receiver. An elevated 120 ms pair returned successfully from both calls to the verified Genshin window. Nefer's line stayed in place, the foreground editor stayed blank, and the cursor was unchanged. |
 | Live `WM_CHAR` one-shot | The elevated probe queued F down, uppercase F character, and F up to Genshin with no activation message. Flins's dialogue line stayed in place. The scratch editor stayed foreground at all checks, its text stayed `a` during the tap and became `ab` with the next keystroke, and the cursor was unchanged. |
 | Live activation one-shot | The elevated probe sent `WM_ACTIVATE` (`WA_ACTIVE`) via `SendMessageTimeoutW` and waited for the handler. It verified that the scratch editor still had focus and posted F down and up. Genshin advanced from Flins's line to Lauma's reply. The scratch editor stayed foreground at all checks, its text stayed `a` during the tap and became `ab` with the next keystroke, and the cursor coordinates matched. |
+| Live activated repeats | The elevated probe completed runs of three and four taps at a configured four-second interval. The visible dialogue advanced in both runs, from Lauma's first reply through a later Lauma line and then to Paimon. The scratch editor retained focus in the reports, its text stayed `a`, and the cursor coordinates matched before and after every tap. Typing during the repeat batches remained unverified. |
+| Guarded repeat controller | A message-only receiver verified repeated activation, F down, and F up in order at the default 500 ms interval. A wrong foreground prevented activation and F, target validation after activation prevented key-down, and Stop prevented further taps. The release gate sent zero activation or F messages. |
 | Physical F baseline | Physical F advanced that line on the same client. |
 | Highlighted response | Pending. The available dialogue showed ordinary lines. A highlighted response and a complete background dialogue remain unverified. |
 | Tray controls and stop behavior | A controlled window exercised startup Off, menu and hotkey start and stop, hotkey conflict and cleanup, 500 ms spacing, and a two-minute elapsed timeout. Minimization, ambiguity, and closing and replacing the window stopped the run without sending to a replacement. Restoring or replacing the window required an explicit new start. The app registered with `MOD_NOREPEAT`. A physically held chord remains to be checked. |

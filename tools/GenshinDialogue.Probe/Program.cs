@@ -20,6 +20,17 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
 
+        if (args.Length == 10 && args[0] == "--activation-run" && args[2] == "--interval-ms"
+            && args[4] == "--delay-ms" && args[6] == "--expect-foreground" && args[8] == "--report"
+            && int.TryParse(args[1], out int taps) && taps is >= 1 and <= ActivationRun.MaxTaps
+            && int.TryParse(args[3], out int interval) && interval is >= 1 and <= ActivationRun.MaxIntervalMs
+            && int.TryParse(args[5], out int activationDelay) && activationDelay is >= 0 and <= 30000
+            && TryParseHwnd(args[7], out nint foregroundEditor))
+        {
+            ActivationRun.Run(taps, interval, activationDelay, foregroundEditor, args[9]);
+            return;
+        }
+
         ExtraMessage extraMessage = args.LastOrDefault() switch
         {
             "--with-char" => ExtraMessage.Character,
@@ -95,6 +106,7 @@ internal static class Program
           GenshinDialogue.Probe.exe --foreground
           GenshinDialogue.Probe.exe --send-receiver <HWND> --report <report-path> [--delay-ms <0..30000>] [--hold-ms <0..{MaxHoldMs}>] [--with-char | --with-activate]
           GenshinDialogue.Probe.exe --game --report <report-path> [--delay-ms <0..30000> --expect-foreground <HWND>] [--hold-ms <0..{MaxHoldMs}>] [--with-char | --with-activate]
+          GenshinDialogue.Probe.exe --activation-run <1..{ActivationRun.MaxTaps}> --interval-ms <1..{ActivationRun.MaxIntervalMs}> --delay-ms <0..30000> --expect-foreground <HWND> --report <report-path>
         """);
 
     private static void SendToReceiver(nint hwnd, string reportPath, int delayMs, int holdMs, ExtraMessage extraMessage)

@@ -82,7 +82,7 @@ internal sealed class DialogueRun : ITrayRun
         if (elapsed >= _nextTap)
         {
             string stopReason = string.Empty;
-            TapResult tap = FKeyTransport.SendTap(target.Handle, CanPress, target.OwnsHandle);
+            TapResult tap = FKeyTransport.SendActivatedTap(target.Handle, CanPress, target.OwnsHandle);
             if (tap.Status != TapStatus.Success)
             {
                 Finish($"Off — {GetTapFailure(tap, stopReason)}");
@@ -128,7 +128,12 @@ internal sealed class DialogueRun : ITrayRun
 
         if (tap.Win32Error == 5)
         {
-            string message = tap.Status == TapStatus.KeyUpFailed ? "F key-up" : "F key-down";
+            string message = tap.Status switch
+            {
+                TapStatus.ActivationFailed => "WM_ACTIVATE",
+                TapStatus.KeyUpFailed => "F key-up",
+                _ => "F key-down"
+            };
             return $"{message} access denied (Win32 5). Check elevation";
         }
 
