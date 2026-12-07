@@ -60,7 +60,12 @@ Start-Process -FilePath $probe -WindowStyle Hidden -ArgumentList `
 
 Bring the scratch editor to the foreground before the delay expires. Type a marker before the tap and check its text afterward. The sender report shows the foreground HWND and cursor position around the pair. The receiver log shows message order, scan code, and the foreground HWND at delivery.
 
-With a known dialogue ready, `--game --report artifacts/game-tap.log` attempts one F tap. You can add `--delay-ms 20000 --expect-foreground <HWND>` to require a specific window to have focus at key-down. Compare the game UI before and after the tap and record any text or focus changes in the foreground app.
+With a known dialogue ready, `--game --report artifacts/game-tap.log` attempts one F tap. You can add `--delay-ms 20000 --expect-foreground <HWND>` to require a specific window to have focus at key-down. Both sender commands accept a trailing `--hold-ms 120` to space the messages apart during a one-shot timing test. The probe accepts holds from 0 to 250 ms and rechecks the target before key-up. Compare the game UI before and after the tap and record any text or focus changes in the foreground app.
+
+## Related implementations
+
+- **kingsidelee's C++ tool** samples pixels from the desktop to detect dialogue icons, sends an F pair through `SendInput` every 500 ms during dialogue, and moves and clicks the system mouse for choices. Its keyboard events go through the desktop input stream. [C++ detection and input loop](https://github.com/kingsidelee/genshin-auto-dialogue/blob/4e9fb333ed9083931e8e8b6b53e13c2a17f89fa9/genshin-auto-dialogue.cpp#L98-L189)
+- **1hubert's Python tool** checks that the active window title is `Genshin Impact`, uses desktop pixels to look for dialogue or choices, and calls PyAutoGUI `press()` with F or a configured confirmation key. PyAutoGUI uses Windows `keybd_event` to synthesize its desktop keystrokes. [Python detection and input loop](https://github.com/1hubert/genshin-dialogue-autoskip/blob/0e2d177ebbc2ef2a63d6d1c9f2d0afddfc3147e6/autoskip_dialogue.py#L267-L360) · [PyAutoGUI Windows backend](https://github.com/asweigart/pyautogui/blob/master/pyautogui/_pyautogui_win.py#L250-L328)
 
 ## Observed results
 
@@ -69,6 +74,8 @@ With a known dialogue ready, `--game --report artifacts/game-tap.log` attempts o
 | Controlled background receiver | One `WM_KEYDOWN` then one `WM_KEYUP` for F, with scan code `0x21`, repeat count 1, and both key-up state bits set. The separate editor stayed foreground. Its text stayed `a` through the tap and became `ab` with the next keystroke. The cursor coordinates matched before and after the pair. The probe rejected the editor HWND when it was supplied as a receiver. |
 | Focused live game, unelevated sender | The verified Genshin window was foreground on a Jahoda line. Windows rejected key-down with Win32 error 5. No pair was queued. The game process was elevated. |
 | Background live game, elevated sender | Genshin Impact 7.2.0 was visible and non-minimized, partly covered by the editor. The client's fullscreen setting was on. Windows queued both messages. The editor retained focus and still read `ab`, and the cursor was unchanged. Jahoda's line did not advance. |
+| Longer background F pair | The controlled receiver logged one pair 128 ms apart for a requested 120 ms hold. The elevated probe then queued a 120 ms pair to Genshin while the editor stayed foreground and blank. The cursor was unchanged and Nefer's line stayed in place. |
+| Direct window delivery | A temporary `SendMessageTimeoutW` probe delivered both messages to the controlled receiver. An elevated 120 ms pair returned successfully from both calls to the verified Genshin window. Nefer's line stayed in place, the foreground editor stayed blank, and the cursor was unchanged. |
 | Physical F baseline | Physical F advanced that line on the same client. |
 | Highlighted response | Pending. The available dialogue showed ordinary lines. A highlighted response and a complete background dialogue remain unverified. |
 | Tray controls and stop behavior | A controlled window exercised startup Off, menu and hotkey start and stop, hotkey conflict and cleanup, 500 ms spacing, and a two-minute elapsed timeout. Minimization, ambiguity, and closing and replacing the window stopped the run without sending to a replacement. Restoring or replacing the window required an explicit new start. The app registered with `MOD_NOREPEAT`. A physically held chord remains to be checked. |

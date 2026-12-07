@@ -6,10 +6,25 @@ namespace GenshinDialogue.Probe;
 
 internal static class Program
 {
+    private const int MaxHoldMs = 250;
+
     [STAThread]
     private static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+
+        int holdMs = 0;
+        if (args.Length >= 2 && args[^2] == "--hold-ms")
+        {
+            if (args[0] is not ("--game" or "--send-receiver")
+                || !int.TryParse(args[^1], out holdMs) || holdMs is < 0 or > MaxHoldMs)
+            {
+                PrintUsage();
+                return;
+            }
+
+            args = args[..^2];
+        }
 
         if (args.Length == 2 && args[0] == "--receiver")
         {
@@ -27,7 +42,7 @@ internal static class Program
             && (args.Length == 4 || (args[4] == "--delay-ms" && int.TryParse(args[5], out int delay) && delay is >= 0 and <= 30000)))
         {
             int delayMs = args.Length == 6 ? int.Parse(args[5]) : 0;
-            SendToReceiver(receiver, Path.GetFullPath(args[3]), delayMs);
+            SendToReceiver(receiver, Path.GetFullPath(args[3]), delayMs, holdMs);
             return;
         }
 
@@ -35,7 +50,7 @@ internal static class Program
         {
             if (args.Length == 3)
             {
-                SendToGame(Path.GetFullPath(args[2]), 0);
+                SendToGame(Path.GetFullPath(args[2]), 0, holdMs);
                 return;
             }
 
@@ -43,16 +58,23 @@ internal static class Program
                 && int.TryParse(args[4], out int gameDelay) && gameDelay is >= 0 and <= 30000
                 && args[5] == "--expect-foreground" && TryParseHwnd(args[6], out nint expectedForeground))
             {
-                SendToGame(Path.GetFullPath(args[2]), gameDelay, expectedForeground);
+                SendToGame(Path.GetFullPath(args[2]), gameDelay, holdMs, expectedForeground);
                 return;
             }
         }
 
-        string message = "Usage:\n  GenshinDialogue.Probe.exe --receiver <receiver-log-path>\n  GenshinDialogue.Probe.exe --foreground\n  GenshinDialogue.Probe.exe --send-receiver <HWND> --report <report-path> [--delay-ms <0..30000>]\n  GenshinDialogue.Probe.exe --game --report <report-path> [--delay-ms <0..30000> --expect-foreground <HWND>]";
-        Console.Error.WriteLine(message);
+        PrintUsage();
     }
 
-    private static void SendToReceiver(nint hwnd, string reportPath, int delayMs)
+    private static void PrintUsage() => Console.Error.WriteLine($"""
+        Usage:
+          GenshinDialogue.Probe.exe --receiver <receiver-log-path>
+          GenshinDialogue.Probe.exe --foreground
+          GenshinDialogue.Probe.exe --send-receiver <HWND> --report <report-path> [--delay-ms <0..30000>] [--hold-ms <0..{MaxHoldMs}>]
+          GenshinDialogue.Probe.exe --game --report <report-path> [--delay-ms <0..30000> --expect-foreground <HWND>] [--hold-ms <0..{MaxHoldMs}>]
+        """);
+
+    private static void SendToReceiver(nint hwnd, string reportPath, int delayMs, int holdMs)
     {
         if (delayMs > 0) Thread.Sleep(delayMs);
         Native.GetCursorPos(out Native.Point mouseBefore);
@@ -68,6 +90,7 @@ internal static class Program
         }
         bool ValidForUp()
         {
+            if (holdMs > 0) Thread.Sleep(holdMs);
             bool valid = ReceiverForm.IsReceiverWindow(hwnd);
             if (valid) foregroundBeforeUp = Native.GetForegroundWindow();
             return valid;
@@ -76,10 +99,10 @@ internal static class Program
         nint foregroundAfter = Native.GetForegroundWindow();
         Native.GetCursorPos(out Native.Point mouseAfter);
         WriteReport(reportPath, "Controlled receiver", hwnd, foregroundBeforeDown, foregroundBeforeUp, foregroundAfter,
-            mouseBefore, mouseAfter, visibleBefore, minimizedBefore, Native.IsWindowVisible(hwnd), Native.IsIconic(hwnd), result);
+            mouseBefore, mouseAfter, visibleBefore, minimizedBefore, Native.IsWindowVisible(hwnd), Native.IsIconic(hwnd), holdMs, result);
     }
 
-    private static void SendToGame(string reportPath, int delayMs, nint expectedForeground = 0)
+    private static void SendToGame(string reportPath, int delayMs, int holdMs, nint expectedForeground = 0)
     {
         if (delayMs > 0)
         {
@@ -116,6 +139,7 @@ internal static class Program
         }
         bool CanRelease()
         {
+            if (holdMs > 0) Thread.Sleep(holdMs);
             bool valid = game.OwnsHandle();
             if (valid) foregroundBeforeUp = Native.GetForegroundWindow();
             return valid;
@@ -128,15 +152,15 @@ internal static class Program
         nint foregroundAfter = Native.GetForegroundWindow();
         Native.GetCursorPos(out Native.Point mouseAfter);
         WriteReport(reportPath, "Genshin one-shot", game.Handle, foregroundBeforeDown, foregroundBeforeUp, foregroundAfter,
-            mouseBefore, mouseAfter, visibleBefore, minimizedBefore, Native.IsWindowVisible(game.Handle), Native.IsIconic(game.Handle), result);
+            mouseBefore, mouseAfter, visibleBefore, minimizedBefore, Native.IsWindowVisible(game.Handle), Native.IsIconic(game.Handle), holdMs, result);
     }
 
     private static void WriteReport(string path, string label, nint target, nint foregroundBeforeDown, nint foregroundBeforeUp, nint foregroundAfter,
         Native.Point mouseBefore, Native.Point mouseAfter, bool visibleBefore, bool minimizedBefore,
-        bool visibleAfter, bool minimizedAfter, TapResult result)
+        bool visibleAfter, bool minimizedAfter, int holdMs, TapResult result)
     {
         string error = result.Win32Error == 0 ? "none" : result.Win32Error.ToString();
-        WriteText(path, $"{label}\r\nTarget HWND: 0x{target.ToInt64():X}\r\nResult: {result.Status}\r\nWin32 error: {error}\r\nDetail: {result.Detail ?? "none"}\r\nForeground immediately before WM_KEYDOWN: {FormatHwnd(foregroundBeforeDown)}\r\nForeground immediately before WM_KEYUP: {FormatHwnd(foregroundBeforeUp)}\r\nForeground immediately after posts: {FormatHwnd(foregroundAfter)}\r\nForeground preserved through pair: {foregroundBeforeDown != 0 && foregroundBeforeDown == foregroundBeforeUp && foregroundBeforeUp == foregroundAfter}\r\nMouse before: ({mouseBefore.X},{mouseBefore.Y})\r\nMouse after: ({mouseAfter.X},{mouseAfter.Y})\r\nTarget visible before/after: {visibleBefore}/{visibleAfter}\r\nTarget minimized before/after: {minimizedBefore}/{minimizedAfter}\r\n");
+        WriteText(path, $"{label}\r\nTarget HWND: 0x{target.ToInt64():X}\r\nRequested F hold: {holdMs} ms\r\nResult: {result.Status}\r\nWin32 error: {error}\r\nDetail: {result.Detail ?? "none"}\r\nForeground immediately before WM_KEYDOWN: {FormatHwnd(foregroundBeforeDown)}\r\nForeground immediately before WM_KEYUP: {FormatHwnd(foregroundBeforeUp)}\r\nForeground immediately after posts: {FormatHwnd(foregroundAfter)}\r\nForeground preserved through pair: {foregroundBeforeDown != 0 && foregroundBeforeDown == foregroundBeforeUp && foregroundBeforeUp == foregroundAfter}\r\nMouse before: ({mouseBefore.X},{mouseBefore.Y})\r\nMouse after: ({mouseAfter.X},{mouseAfter.Y})\r\nTarget visible before/after: {visibleBefore}/{visibleAfter}\r\nTarget minimized before/after: {minimizedBefore}/{minimizedAfter}\r\n");
     }
 
     private static string FormatHwnd(nint handle) => handle == 0 ? "unavailable" : $"0x{handle.ToInt64():X}";
