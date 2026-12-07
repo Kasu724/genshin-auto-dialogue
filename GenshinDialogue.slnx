@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="src/GenshinDialogue.Input/GenshinDialogue.Input.csproj" />
+  <Project Path="src/GenshinDialogue.Tray/GenshinDialogue.Tray.csproj" />
+  <Project Path="tools/GenshinDialogue.Probe/GenshinDialogue.Probe.csproj" />
+</Solution>
