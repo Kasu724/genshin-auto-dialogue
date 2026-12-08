@@ -38,8 +38,11 @@ Windows error 5 indicates access denied. When the game runs elevated, run the ut
 | Check | Observed result |
 | --- | --- |
 | Release package | Windows x64 GUI executable, 158 KiB, with only Windows system DLL imports. The prior self-contained WinForms build was 49.3 MiB. |
+| Tray memory sample | The controlled native build used about 16 MiB of working set and 2.2 MiB of private memory with Settings hidden. A prior sample of the WinForms build measured 92 MiB and 51 MiB respectively. |
 | Controlled receiver | Received activation, F down, and F up in order with the expected scan and state bits. The separate foreground window stayed in place. The transport rejected an expired run and a stale target. |
 | Controlled repeat and tray lifecycle | A separate process received repeated taps while foreground stayed fixed. Stop prevented further taps and a minimized receiver was rejected. The test checked startup Off, hotkey registration and release, both X behaviors, tray reopening, and settings persistence. |
+| Native live ordinary dialogue | An elevated one-tap probe advanced the ready line. The scratch editor’s window handle matched before and after delivery, and its text contained exactly the tester’s `abc`. |
+| Native live highlighted response | The probe skipped its first attempt when the scratch editor was outside the foreground. The retry confirmed the highlighted response. The scratch editor stayed foreground and its text remained `abc`. |
 | Genshin Impact 7.2.0 with the WinForms release | Plain background F and the additional `WM_CHAR` experiment queued messages without advancing dialogue. The activated F pair advanced ordinary lines and confirmed a highlighted response while the editor stayed foreground and received only the tester’s typing. |
 
 The original probe and detailed test notes are available in the repository history at `f797166`.
@@ -54,7 +57,7 @@ $editorHwnd = Read-Host 'Enter your scratch editor HWND in hex, including 0x'
 & $probe --one-tap $editorHwnd 20000 .\artifacts\native-live-tap.log
 ```
 
-The probe skips the tap if the editor loses foreground before delivery. Check the report and the visible game response separately. The probe and controlled receiver are built for testing and are outside the installed package.
+The probe checks that the editor is foreground at delivery. Check the report and the visible game response separately. The probe and controlled receiver are built for testing and are outside the installed package.
 
 ## License
 
