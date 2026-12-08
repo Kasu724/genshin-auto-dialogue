@@ -1,0 +1,21 @@
+#include <windows.h>
+#include "resources.h"
+
+IDD_SETTINGS DIALOGEX 0, 0, 280, 190
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+EXSTYLE WS_EX_APPWINDOW
+CAPTION "Genshin Dialogue"
+FONT 9, "Segoe UI"
+BEGIN
+    PUSHBUTTON      "Start", IDC_RUN, 12, 12, 52, 18
+    LTEXT           "", IDC_INDICATOR, 70, 14, 12, 14
+    LTEXT           "Off", IDC_STATUS, 84, 14, 184, 14
+    LTEXT           "Hotkey", -1, 12, 44, 72, 14
+    PUSHBUTTON      "Ctrl+Alt+F9", IDC_HOTKEY, 92, 40, 176, 20
+    LTEXT           "Tap interval (ms)", IDC_INTERVAL_LABEL, 12, 70, 76, 14
+    EDITTEXT        IDC_INTERVAL, 92, 67, 72, 20, ES_NUMBER | WS_TABSTOP | WS_BORDER | WS_GROUP
+    AUTOCHECKBOX    "Launch directly to the tray", IDC_LAUNCH_TRAY, 12, 100, 240, 16, WS_TABSTOP
+    AUTOCHECKBOX    "Close to tray", IDC_CLOSE_TRAY, 12, 122, 240, 16, WS_TABSTOP
+    LTEXT           "", IDC_NOTICE, 12, 145, 256, 22
+    PUSHBUTTON      "Minimize to tray", IDC_MINIMIZE, 184, 168, 84, 16
+END
