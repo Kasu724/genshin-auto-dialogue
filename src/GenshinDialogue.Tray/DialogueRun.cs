@@ -134,7 +134,7 @@ internal sealed class DialogueRun : ITrayRun
                 TapStatus.KeyUpFailed => "F key-up",
                 _ => "F key-down"
             };
-            return $"{message} access denied (Win32 5). Check elevation";
+            return $"{message} access denied (Win32 5). Run the tray app as administrator.";
         }
 
         return tap.Detail ?? tap.Status.ToString();

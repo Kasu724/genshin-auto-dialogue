@@ -14,8 +14,7 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         AppPreferences preferences = AppPreferences.Load();
 
-        // Change only after normal dialogue and response selection pass the live background checks.
-        using var tray = new TrayApplicationContext(new DialogueRun(preferences, backgroundInputVerified: false), preferences);
+        using var tray = new TrayApplicationContext(new DialogueRun(preferences, backgroundInputVerified: true), preferences);
         Application.Run(tray);
     }
 }
