@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(GenshinDialogue LANGUAGES CXX RC)
+project(GenshinAutoDialogue LANGUAGES CXX RC)
 
 if(NOT WIN32 OR NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "Use a 64-bit Visual Studio C++ toolchain for Windows.")
@@ -30,6 +30,7 @@ function(add_tray_app target)
 endfunction()
 
 add_tray_app(GenshinDialogue)
+set_target_properties(GenshinDialogue PROPERTIES OUTPUT_NAME GenshinAutoDialoge)
 install(TARGETS GenshinDialogue RUNTIME DESTINATION .)
 install(FILES LICENSE DESTINATION .)
 

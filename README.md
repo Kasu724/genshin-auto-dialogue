@@ -2,11 +2,11 @@
 
 A lightweight Windows x64 tray app that advances Genshin dialogue with the default **F** key that works in the background.
 
-**[Download GenshinDialogue.exe (Windows x64)](https://github.com/Kasu724/genshin-auto-dialogue/releases/latest/download/GenshinDialogue.exe)**
+**[Download GenshinAutoDialoge.exe (Windows x64)](https://github.com/Kasu724/genshin-auto-dialogue/releases/latest/download/GenshinAutoDialoge.exe)**
 
 ## Quick start
 
-1. Run `GenshinDialogue.exe`. If Genshin runs as administrator, launch the app at the same elevation.
+1. Run `GenshinAutoDialoge.exe`. If Genshin runs as administrator, launch the app at the same elevation.
 2. Enter a dialogue in Genshin, then press **Ctrl+Alt+F9** or click **Start**. The tool will work in the background, so Genshin does not have to be focussed.
 3. Use the same shortcut or click **Stop** when the dialogue ends.
 

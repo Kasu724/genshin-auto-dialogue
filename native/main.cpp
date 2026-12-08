@@ -6,7 +6,7 @@
 namespace dialogue {
 namespace {
 
-constexpr wchar_t AppName[] = L"Genshin Dialogue";
+constexpr wchar_t AppName[] = L"Genshin Auto Dialogue";
 constexpr wchar_t WindowClass[] = L"GenshinDialogue.TrayWindow";
 #ifdef GENSHIN_DIALOGUE_TEST_TARGET
 constexpr wchar_t InstanceName[] = L"Local\\GenshinDialogue.Tray.NativeTest";

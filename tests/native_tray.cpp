@@ -223,6 +223,8 @@ void VerifyLifecycle(const wchar_t* executable, const wchar_t* receiver_executab
         Check(WaitFor([&] { settings = FindWindowFor(app.pid(), L"#32770"); return IsWindowVisible(settings); }),
             "Settings did not open on default launch");
         HWND tray = FindWindowFor(app.pid(), TrayWindowClass);
+        Check(Text(settings) == L"Genshin Auto Dialogue" && Text(tray) == L"Genshin Auto Dialogue",
+            "Settings and the tray window should use the renamed app title");
         Check(Text(GetDlgItem(settings, IDC_RUN)) == L"Start", "App did not start off");
         Check(Text(GetDlgItem(settings, IDC_INTERVAL)) == L"500", "Default interval was not restored");
         const HWND duration = GetDlgItem(settings, IDC_AUTO_STOP_SECONDS);
