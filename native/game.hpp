@@ -19,7 +19,8 @@ struct Target final {
 std::optional<Target> FindGameWindow(std::wstring& reason);
 
 // Sends a guarded F key pair to the pinned target. run_deadline_ms is an absolute
-// GetTickCount64 deadline. This call never changes foreground focus or injects input.
-bool TapGameWindow(const Target& target, ULONGLONG run_deadline_ms, std::wstring& reason);
+// GetTickCount64 deadline. A probe can also require a specific foreground HWND.
+bool TapGameWindow(const Target& target, ULONGLONG run_deadline_ms, std::wstring& reason,
+    HWND expected_foreground = nullptr);
 
 } // namespace dialogue

@@ -12,6 +12,8 @@ namespace {
 
 constexpr wchar_t TestKey[] = L"Software\\GenshinDialogueTrayNativeTest";
 constexpr wchar_t TrayWindowClass[] = L"GenshinDialogue.TrayWindow";
+constexpr wchar_t ReceiverClass[] = L"DialogueNativeTransportReceiver";
+constexpr UINT CountTapsMessage = WM_APP + 2;
 constexpr DWORD Shortcut = 0x00070000 | VK_F11;
 constexpr UINT Modifiers = MOD_CONTROL | MOD_ALT | MOD_SHIFT;
 
@@ -107,17 +109,21 @@ private:
 
 class TestProcess {
 public:
-    explicit TestProcess(const wchar_t* executable) {
+    explicit TestProcess(const wchar_t* executable, const wchar_t* argument = nullptr) {
         STARTUPINFOW startup{};
         startup.cb = sizeof(startup);
-        Check(CreateProcessW(executable, nullptr, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process_),
-            "Could not launch the isolated tray app");
+        auto command_line = L"\"" + std::wstring(executable) + L"\"";
+        if (argument) command_line += L" " + std::wstring(argument);
+        Check(CreateProcessW(executable, command_line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr,
+            &startup, &process_), "Could not launch a controlled process");
         CloseHandle(process_.hThread);
     }
 
     ~TestProcess() {
         if (!Exited(0)) {
-            if (HWND tray = FindWindowFor(pid(), TrayWindowClass)) PostMessageW(tray, WM_CLOSE, 0, 0);
+            HWND window = FindWindowFor(pid(), TrayWindowClass);
+            if (!window) window = FindWindowFor(pid(), ReceiverClass);
+            if (window) PostMessageW(window, WM_CLOSE, 0, 0);
             if (!Exited(1000)) TerminateProcess(process_.hProcess, 1);
         }
         CloseHandle(process_.hProcess);
@@ -148,7 +154,39 @@ HWND OpenSettings(const TestProcess& process, HWND tray) {
     return settings;
 }
 
-void VerifyLifecycle(const wchar_t* executable) {
+void VerifyRepeats(HWND settings, HWND tray, const wchar_t* receiver_executable) {
+    TestProcess receiver(receiver_executable, L"--serve");
+    HWND window = nullptr;
+    Check(WaitFor([&] { window = FindWindowFor(receiver.pid(), ReceiverClass); return IsWindowVisible(window); }),
+        "The separate receiver did not open");
+    auto tap_count = [window] {
+        const auto count = static_cast<LRESULT>(Message(window, CountTapsMessage));
+        Check(count >= 0, "Separate receiver saw an unexpected activation or key sequence");
+        return count;
+    };
+    const HWND foreground = GetForegroundWindow();
+    Check(foreground && foreground != window, "Separate receiver acquired foreground unexpectedly");
+    Message(GetDlgItem(settings, IDC_INTERVAL), WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"120"));
+    Message(tray, WM_HOTKEY, 1, MAKELPARAM(Modifiers, VK_F11));
+    Check(Text(GetDlgItem(settings, IDC_RUN)) == L"Stop", "Start did not arm the native repeat loop");
+    Check(WaitFor([&] { return tap_count() >= 2; }), "Native repeat loop did not reach the separate receiver");
+    Check(GetForegroundWindow() == foreground, "Foreground changed during the background repeat test");
+
+    Message(tray, WM_HOTKEY, 1, MAKELPARAM(Modifiers, VK_F11));
+    Check(Text(GetDlgItem(settings, IDC_RUN)) == L"Start", "Stop did not disarm the native repeat loop");
+    const auto stopped_count = tap_count();
+    Sleep(350);
+    Check(tap_count() == stopped_count, "Receiver got another tap after Stop");
+
+    ShowWindowAsync(window, SW_SHOWMINNOACTIVE);
+    Check(WaitFor([&] { return IsIconic(window) != FALSE; }), "Could not minimize the controlled receiver");
+    Message(tray, WM_HOTKEY, 1, MAKELPARAM(Modifiers, VK_F11));
+    Check(Text(GetDlgItem(settings, IDC_RUN)) == L"Start" && tap_count() == stopped_count,
+        "A minimized receiver was eligible for input");
+    std::cout << "Cross-process repeats, foreground preservation, Stop and minimized-target checks passed.\n";
+}
+
+void VerifyLifecycle(const wchar_t* executable, const wchar_t* receiver_executable) {
     TestPreferences preferences;
     preferences.Set(L"Shortcut", Shortcut);
     {
@@ -166,6 +204,7 @@ void VerifyLifecycle(const wchar_t* executable) {
         Message(tray, WM_HOTKEY, 1, MAKELPARAM(Modifiers, VK_F11));
         Check(Text(GetDlgItem(settings, IDC_STATUS)).size() > 3 && Text(GetDlgItem(settings, IDC_RUN)) == L"Start",
             "Hotkey should report a missing controlled receiver and leave the app off");
+        VerifyRepeats(settings, tray, receiver_executable);
 
         Message(settings, WM_SYSCOMMAND, SC_CLOSE);
         Check(!IsWindowVisible(settings) && !app.Exited(0), "Checked X did not hide without quitting");
@@ -205,8 +244,8 @@ void VerifyLifecycle(const wchar_t* executable) {
 
 int wmain(int argc, wchar_t** argv) {
     try {
-        Check(argc == 2, "Expected the path to the isolated tray build");
-        VerifyLifecycle(argv[1]);
+        Check(argc == 3, "Expected paths to the isolated tray build and controlled receiver");
+        VerifyLifecycle(argv[1], argv[2]);
         std::cout << "Tray lifecycle passed.\n";
         return 0;
     } catch (const std::exception& error) {

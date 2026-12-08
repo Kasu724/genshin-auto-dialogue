@@ -3,11 +3,13 @@
 #include "../native/game.hpp"
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
 
 constexpr UINT FKey = 'F';
+constexpr UINT CountTapsMessage = WM_APP + 2;
 
 struct SeenMessage final {
     UINT message;
@@ -17,7 +19,16 @@ struct SeenMessage final {
 
 std::vector<SeenMessage> g_messages;
 
+bool HasTapAt(size_t index);
+
 LRESULT CALLBACK ReceiverProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
+    if (message == CountTapsMessage) {
+        const size_t count = g_messages.size() / 3;
+        for (size_t i = 0; i < count; ++i) {
+            if (!HasTapAt(i * 3)) return -1;
+        }
+        return static_cast<LRESULT>(count);
+    }
     if (message == WM_ACTIVATE || message == WM_KEYDOWN || message == WM_KEYUP || message == WM_CHAR) {
         g_messages.push_back({message, wparam, lparam});
         return 0;
@@ -51,20 +62,22 @@ void PumpFor(DWORD milliseconds) {
     }
 }
 
-bool HasOnlyTapMessages() {
-    if (g_messages.size() != 3) return false;
-    if (g_messages[0].message != WM_ACTIVATE || g_messages[0].wparam != WA_ACTIVE) return false;
-    if (g_messages[1].message != WM_KEYDOWN || g_messages[1].wparam != FKey) return false;
-    if (g_messages[2].message != WM_KEYUP || g_messages[2].wparam != FKey) return false;
+bool HasTapAt(size_t index) {
+    const auto& activate = g_messages[index];
+    const auto& down = g_messages[index + 1];
+    const auto& up = g_messages[index + 2];
+    if (activate.message != WM_ACTIVATE || activate.wparam != WA_ACTIVE) return false;
+    if (down.message != WM_KEYDOWN || down.wparam != FKey) return false;
+    if (up.message != WM_KEYUP || up.wparam != FKey) return false;
     const UINT scan = MapVirtualKeyW(FKey, MAPVK_VK_TO_VSC);
     const LPARAM expected_down = static_cast<LPARAM>(1u | (scan << 16));
     const LPARAM expected_up = static_cast<LPARAM>(1u | (scan << 16) | (1u << 30) | (1u << 31));
-    return g_messages[1].lparam == expected_down && g_messages[2].lparam == expected_up;
+    return down.lparam == expected_down && up.lparam == expected_up;
 }
 
 } // namespace
 
-int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int) {
     constexpr wchar_t kClassName[] = L"DialogueNativeTransportReceiver";
     WNDCLASSW window_class{};
     window_class.lpfnWndProc = ReceiverProc;
@@ -80,6 +93,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (receiver == nullptr) return 11;
     ShowWindow(receiver, SW_SHOWNOACTIVATE);
     UpdateWindow(receiver);
+
+    if (std::wstring_view(command_line) == L"--serve") {
+        MSG message{};
+        while (GetMessageW(&message, nullptr, 0, 0) > 0) DispatchMessageW(&message);
+        return 0;
+    }
 
     const HWND foreground_before = GetForegroundWindow();
     if (!Check(foreground_before != nullptr && foreground_before != receiver,
@@ -101,7 +120,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (!Check(dialogue::TapGameWindow(*target, GetTickCount64() + 5000, reason),
                L"Controlled F tap failed.")) return 16;
     PumpFor(50);
-    if (!Check(HasOnlyTapMessages(), L"Receiver did not get exactly activation then F down/up.")) return 17;
+    if (!Check(g_messages.size() == 3 && HasTapAt(0),
+               L"Receiver did not get exactly activation then F down/up.")) return 17;
     if (!Check(GetForegroundWindow() == foreground_before,
                L"Foreground changed during the background tap.")) return 18;
 

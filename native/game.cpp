@@ -192,10 +192,10 @@ std::optional<Target> FindGameWindow(std::wstring& reason) {
     return std::nullopt;
 }
 
-bool TapGameWindow(const Target& target, ULONGLONG deadline, std::wstring& reason) {
+bool TapGameWindow(const Target& target, ULONGLONG deadline, std::wstring& reason, HWND expected_foreground) {
     const HWND foreground = GetForegroundWindow();
-    if (!foreground) {
-        reason = L"Foreground window unavailable";
+    if (!foreground || (expected_foreground && foreground != expected_foreground)) {
+        reason = L"The expected foreground window is unavailable";
         return false;
     }
     if (!ReadyToSend(foreground, deadline, reason) || !Revalidate(target, reason)) return false;
