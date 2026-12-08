@@ -4,7 +4,7 @@ Bug fixes, documentation updates, and feature pull requests are welcome. If you'
 
 ## Build and test
 
-Follow the [Windows build instructions](README.md#build-and-test). If PowerShell can't find `cmake`, open **Developer PowerShell for VS 2022** with the Visual Studio CMake tools installed.
+Follow the [Windows build instructions](README.md#build-and-test).
 
 GitHub Actions builds the x64 Release app and test targets and checks the install output. Run `ctest --test-dir artifacts/build -C Release --output-on-failure` from an interactive Windows desktop to check background input and tray behavior. The tests use a controlled receiver, so you can run them with the game closed.
 
