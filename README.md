@@ -25,6 +25,10 @@ cmake --install artifacts/build --config Release --prefix artifacts/native-win-x
 
 The install folder contains the app and its license. To build only the app, configure with `-DBUILD_TESTING=OFF`. The controlled tests use an interactive Windows desktop.
 
+## Contributing
+
+See the [contribution guide](CONTRIBUTING.md) for local testing and opening a pull request.
+
 ## License
 
 [MIT](LICENSE)

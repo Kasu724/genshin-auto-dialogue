@@ -1,0 +1,32 @@
+name: Windows build
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    name: Windows x64 Release
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Configure CMake
+        run: cmake -S . -B artifacts/build -G "Visual Studio 17 2022" -A x64 -DBUILD_TESTING=ON
+      - name: Build app and test targets
+        run: cmake --build artifacts/build --config Release --parallel
+      - name: Check install output
+        run: |
+          cmake --install artifacts/build --config Release --prefix artifacts/native-win-x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path -LiteralPath artifacts/native-win-x64/GenshinAutoDialoge.exe -PathType Leaf) -or
+              !(Test-Path -LiteralPath artifacts/native-win-x64/LICENSE -PathType Leaf)) {
+            throw 'The install output must contain GenshinAutoDialoge.exe and LICENSE.'
+          }
