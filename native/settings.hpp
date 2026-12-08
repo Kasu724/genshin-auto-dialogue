@@ -17,7 +17,7 @@ struct Preferences {
     bool auto_stop_enabled = true;
     UINT shortcut = ShortcutControl | ShortcutAlt | VK_F9;
     UINT interval_ms = 500;
-    UINT auto_stop_seconds = 120;
+    UINT auto_stop_seconds = 300;
 };
 
 Preferences LoadPreferences();

@@ -227,7 +227,7 @@ void VerifyLifecycle(const wchar_t* executable, const wchar_t* receiver_executab
         Check(Text(GetDlgItem(settings, IDC_INTERVAL)) == L"500", "Default interval was not restored");
         const HWND duration = GetDlgItem(settings, IDC_AUTO_STOP_SECONDS);
         Check(Message(GetDlgItem(settings, IDC_AUTO_STOP), BM_GETCHECK) == BST_CHECKED &&
-            IsWindowEnabled(duration) && Text(duration) == L"120", "Auto-stop should default to 120 seconds");
+            IsWindowEnabled(duration) && Text(duration) == L"300", "Auto-stop should default to 300 seconds");
         Check(Message(GetDlgItem(settings, IDC_CLOSE_TRAY), BM_GETCHECK) == BST_CHECKED,
             "Close to tray should default to checked");
         Check(!RegisterHotKey(nullptr, 1, Modifiers, VK_F11), "App did not reserve the saved shortcut");
