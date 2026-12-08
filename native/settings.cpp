@@ -4,6 +4,7 @@
 
 #include <windowsx.h>
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cstdlib>
@@ -17,6 +18,7 @@ namespace {
 // WinForms Keys bit flags: Shift=0x10000, Control=0x20000, Alt=0x40000.
 constexpr UINT kModifiers = ShortcutControl | ShortcutShift | ShortcutAlt;
 constexpr UINT kMaximumInterval = 119999;
+constexpr UINT FitRunStatusMessage = WM_APP;
 constexpr wchar_t kAutoStopEnabled[] = L"AutoStopEnabled";
 constexpr wchar_t kAutoStopSeconds[] = L"AutoStopSeconds";
 constexpr wchar_t kIntervalMilliseconds[] = L"IntervalMilliseconds";
@@ -162,6 +164,52 @@ void SettingsWindow::UpdateRun(bool running, std::wstring_view status) {
     SetWindowTextW(GetDlgItem(window_, IDC_INDICATOR), L"●");
     SetWindowTextW(GetDlgItem(window_, IDC_STATUS), run_status_.c_str());
     InvalidateRect(GetDlgItem(window_, IDC_INDICATOR), nullptr, TRUE);
+    FitRunStatus();
+}
+
+void SettingsWindow::FitRunStatus() {
+    const HWND status = GetDlgItem(window_, IDC_STATUS);
+    RECT text_bounds{};
+    RECT minimum{0, 0, 0, SETTINGS_STATUS_HEIGHT};
+    if (!GetClientRect(status, &text_bounds) || !MapDialogRect(window_, &minimum)) return;
+
+    const LONG width = text_bounds.right;
+    const LONG current_height = text_bounds.bottom;
+    const HDC dc = GetDC(status);
+    if (!dc) return;
+    const auto font = reinterpret_cast<HFONT>(SendMessageW(status, WM_GETFONT, 0, 0));
+    const HGDIOBJ previous_font = font ? SelectObject(dc, font) : nullptr;
+    const int text_height = DrawTextW(dc, run_status_.c_str(), -1, &text_bounds, DT_CALCRECT | DT_WORDBREAK);
+    if (previous_font) SelectObject(dc, previous_font);
+    ReleaseDC(status, dc);
+
+    const LONG height = std::max<LONG>(minimum.bottom, text_height);
+    const LONG change = height - current_height;
+    if (!change) return;
+
+    constexpr UINT position_flags = SWP_NOZORDER | SWP_NOACTIVATE;
+    SetWindowPos(status, nullptr, 0, 0, width, height, position_flags | SWP_NOMOVE);
+
+    RECT first_row{};
+    GetWindowRect(GetDlgItem(window_, IDC_HOTKEY), &first_row);
+    for (HWND control = GetWindow(window_, GW_CHILD); control; control = GetWindow(control, GW_HWNDNEXT)) {
+        RECT bounds{};
+        if (!GetWindowRect(control, &bounds) || bounds.top < first_row.top) continue;
+        POINT position{bounds.left, bounds.top};
+        ScreenToClient(window_, &position);
+        SetWindowPos(control, nullptr, position.x, position.y + change, 0, 0, position_flags | SWP_NOSIZE);
+    }
+
+    RECT bounds{};
+    GetWindowRect(window_, &bounds);
+    const LONG window_height = bounds.bottom - bounds.top + change;
+    LONG top = bounds.top;
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
+    if (change > 0 && GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST), &monitor)) {
+        top = std::max(monitor.rcWork.top, std::min(top, monitor.rcWork.bottom - window_height));
+    }
+    SetWindowPos(window_, nullptr, bounds.left, top, bounds.right - bounds.left, window_height, position_flags);
 }
 
 void SettingsWindow::UpdateShortcut(std::wstring_view issue) {
@@ -261,6 +309,13 @@ INT_PTR SettingsWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
         return TRUE;
     case WM_SIZE:
         if (wparam == SIZE_MINIMIZED) ShowWindow(window_, SW_HIDE);
+        return TRUE;
+    case WM_DPICHANGED:
+        // Measure again after the dialog manager has scaled the font and controls.
+        PostMessageW(window_, FitRunStatusMessage, 0, 0);
+        break;
+    case FitRunStatusMessage:
+        FitRunStatus();
         return TRUE;
     case WM_ACTIVATE:
         if (LOWORD(wparam) == WA_INACTIVE) CancelCapture();

@@ -52,6 +52,7 @@ private:
     static INT_PTR CALLBACK DialogProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
     INT_PTR OnMessage(UINT message, WPARAM wparam, LPARAM lparam);
     void InitializeControls();
+    void FitRunStatus();
     void SetNotice(std::wstring_view text);
     void RestoreShortcutDisplay();
     void BeginCapture();

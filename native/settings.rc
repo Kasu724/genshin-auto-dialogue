@@ -9,7 +9,7 @@ FONT 9, "Segoe UI"
 BEGIN
     PUSHBUTTON      "Start", IDC_RUN, 10, 8, 46, 14
     LTEXT           "", IDC_INDICATOR, 62, 10, 8, 9, SS_CENTERIMAGE
-    LTEXT           "Off", IDC_STATUS, 74, 11, 132, 19
+    LTEXT           "Off", IDC_STATUS, 74, 11, 132, SETTINGS_STATUS_HEIGHT
     LTEXT           "Hotkey", -1, 10, 31, 72, 14, SS_CENTERIMAGE
     PUSHBUTTON      "Ctrl+Alt+F9", IDC_HOTKEY, 86, 31, 120, 14
     LTEXT           "Tap interval (ms)", IDC_INTERVAL_LABEL, 10, 49, 72, 14, SS_CENTERIMAGE
