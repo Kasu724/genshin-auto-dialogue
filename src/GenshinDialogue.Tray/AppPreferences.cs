@@ -13,6 +13,7 @@ internal sealed class AppPreferences
     private const string KeyPath = @"Software\GenshinDialogueTray";
 
     internal bool LaunchInTray { get; private set; }
+    internal bool CloseToTray { get; private set; } = true;
     internal Keys Shortcut { get; private set; } = DefaultShortcut;
     internal int IntervalMilliseconds { get; private set; } = DefaultIntervalMilliseconds;
 
@@ -23,6 +24,7 @@ internal sealed class AppPreferences
         {
             using RegistryKey? key = Registry.CurrentUser.OpenSubKey(KeyPath);
             preferences.LaunchInTray = key?.GetValue(nameof(LaunchInTray)) is 1;
+            preferences.CloseToTray = key?.GetValue(nameof(CloseToTray)) is not 0;
             if (key?.GetValue(nameof(Shortcut)) is int shortcut && GlobalHotKey.IsSupportedShortcut((Keys)shortcut))
             {
                 preferences.Shortcut = (Keys)shortcut;
@@ -49,6 +51,17 @@ internal sealed class AppPreferences
         }
 
         LaunchInTray = launchInTray;
+        return true;
+    }
+
+    internal bool TrySaveCloseToTray(bool closeToTray)
+    {
+        if (!TryWrite(nameof(CloseToTray), closeToTray ? 1 : 0))
+        {
+            return false;
+        }
+
+        CloseToTray = closeToTray;
         return true;
     }
 

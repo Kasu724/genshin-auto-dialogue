@@ -22,6 +22,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _preferences = preferences;
         _hotKey = new GlobalHotKey(preferences.Shortcut);
         _settings = new SettingsWindow(preferences, ToggleRun, ChangeShortcut);
+        _settings.FormClosed += (_, _) => ExitThread();
         _statusItem = new ToolStripMenuItem { Enabled = false };
         _toggleItem = new ToolStripMenuItem();
         _hotKeyItem = new ToolStripMenuItem { Enabled = false };

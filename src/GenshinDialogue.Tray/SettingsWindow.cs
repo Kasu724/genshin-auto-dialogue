@@ -10,6 +10,7 @@ internal sealed class SettingsWindow : Form
     private readonly Button _shortcutButton;
     private readonly NumericUpDown _interval;
     private readonly CheckBox _launchInTray;
+    private readonly CheckBox _closeToTray;
     private readonly Label _notice;
     private string? _shortcutIssue;
     private bool _restoring;
@@ -25,17 +26,18 @@ internal sealed class SettingsWindow : Form
         StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
-        ClientSize = new Size(470, 270);
+        ClientSize = new Size(470, 295);
         AutoScaleMode = AutoScaleMode.Font;
 
         var layout = new TableLayoutPanel
         {
             ColumnCount = 1,
-            RowCount = 5,
+            RowCount = 6,
             Dock = DockStyle.Fill,
             Padding = new Padding(20)
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -100,13 +102,23 @@ internal sealed class SettingsWindow : Form
         _launchInTray.CheckedChanged += SaveLaunchInTray;
         layout.Controls.Add(_launchInTray, 0, 2);
 
+        _closeToTray = new CheckBox
+        {
+            AutoSize = true,
+            Checked = preferences.CloseToTray,
+            Text = "Close to tray",
+            AccessibleDescription = "Keep the app running in the tray when the window closes"
+        };
+        _closeToTray.CheckedChanged += SaveCloseToTray;
+        layout.Controls.Add(_closeToTray, 0, 3);
+
         _notice = new Label
         {
             AutoSize = true,
             MaximumSize = new Size(420, 0),
             Margin = new Padding(3, 7, 3, 0)
         };
-        layout.Controls.Add(_notice, 0, 3);
+        layout.Controls.Add(_notice, 0, 4);
 
         var minimize = new Button
         {
@@ -115,7 +127,7 @@ internal sealed class SettingsWindow : Form
             Text = "Minimize to tray"
         };
         minimize.Click += (_, _) => Hide();
-        layout.Controls.Add(minimize, 0, 4);
+        layout.Controls.Add(minimize, 0, 5);
         Controls.Add(layout);
     }
 
@@ -159,7 +171,7 @@ internal sealed class SettingsWindow : Form
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         base.OnFormClosing(e);
-        if (e.CloseReason == CloseReason.UserClosing)
+        if (!e.Cancel && e.CloseReason == CloseReason.UserClosing && _preferences.CloseToTray)
         {
             e.Cancel = true;
             Hide();
@@ -258,6 +270,25 @@ internal sealed class SettingsWindow : Form
         {
             _launchInTray.Checked = _preferences.LaunchInTray;
             _notice.Text = "Windows could not save the startup setting.";
+        }
+    }
+
+    private void SaveCloseToTray(object? sender, EventArgs e)
+    {
+        bool closeToTray = _closeToTray.Checked;
+        if (closeToTray == _preferences.CloseToTray)
+        {
+            return;
+        }
+
+        if (_preferences.TrySaveCloseToTray(closeToTray))
+        {
+            _notice.Text = _shortcutIssue ?? string.Empty;
+        }
+        else
+        {
+            _closeToTray.Checked = _preferences.CloseToTray;
+            _notice.Text = "Windows could not save the close setting.";
         }
     }
 

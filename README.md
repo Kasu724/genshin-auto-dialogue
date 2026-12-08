@@ -9,7 +9,8 @@ A Windows x64 notification-area utility that advances dialogue using the default
 Run `artifacts/win-x64/GenshinDialogue.Tray.exe` after publishing. The self-contained executable includes the .NET desktop runtime. Settings opens by default.
 
 - If Genshin runs as administrator, right-click the executable and choose **Run as administrator** so it can send messages to the game. The game on this PC runs elevated.
-- Click **Minimize to tray** or use the window's Minimize or Close button to hide Settings. Right-click **Genshin Dialogue** in the Windows notification area or its overflow menu and choose **Open Settings** to bring it back.
+- Click **Minimize to tray** or use the window's Minimize button to hide Settings. Right-click **Genshin Dialogue** in the Windows notification area or its overflow menu and choose **Open Settings** to bring it back.
+- **Close to tray** is checked by default. **X** hides Settings while it is checked. Uncheck it to make **X** quit the app and stop any active run. The setting saves immediately.
 - Enable **Launch directly to the tray** to hide Settings on future launches. The preference saves immediately for your Windows user account.
 - Open an ordinary dialogue or a highlighted F response in Genshin, then use **Start/Stop** in Settings, the tray, or the hotkey. The indicator is red when **Off** and green when **Running**. Stop when the dialogue ends.
 - Click the current **Hotkey** button and press the new shortcut. **Esc** cancels capture. The default is **Ctrl+Alt+F9**. You can use a function key other than **F12**, or hold **Ctrl** or **Alt** with a key. If Windows rejects the new shortcut, the app shows the error and keeps the previous registration.
