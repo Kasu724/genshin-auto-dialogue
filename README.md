@@ -1,14 +1,14 @@
-# Genshin Dialogue Tray
+# Genshin Auto Dialogue
 
-A lightweight Windows x64 tray app that advances Genshin Impact dialogue with the default **F** key while you work in another window. It runs without .NET or a separate C++ redistributable.
+A lightweight Windows x64 tray app that advances Genshin dialogue with the default **F** key that works in the background.
 
 **[Download GenshinDialogue.exe (Windows x64)](https://github.com/Kasu724/genshin-auto-dialogue/releases/latest/download/GenshinDialogue.exe)**
 
 ## Quick start
 
 1. Run `GenshinDialogue.exe`. If Genshin runs as administrator, launch the app at the same elevation.
-2. Enter a dialogue in Genshin, then press **Ctrl+Alt+F9** or click **Start**. You can switch to another window and keep working there.
-3. Use the same shortcut or click **Stop** when the dialogue ends. F can select a highlighted response and interact with the world after dialogue.
+2. Enter a dialogue in Genshin, then press **Ctrl+Alt+F9** or click **Start**. The tool will work in the background, so Genshin does not have to be focussed.
+3. Use the same shortcut or click **Stop** when the dialogue ends.
 
 The app starts off. Each run stops after two minutes or when the game window becomes unavailable, including when minimized. Settings lets you change the shortcut, tap interval, and tray behavior. Right-click the tray icon to reopen Settings or quit.
 
@@ -23,7 +23,7 @@ ctest --test-dir artifacts/build -C Release --output-on-failure
 cmake --install artifacts/build --config Release --prefix artifacts/native-win-x64
 ```
 
-The install folder contains the app and its license. To build only the app, configure with `-DBUILD_TESTING=OFF`. The controlled tests use an interactive Windows desktop. Live testing confirmed that the native F tap advanced a line and selected a highlighted response while a separate editor kept focus.
+The install folder contains the app and its license. To build only the app, configure with `-DBUILD_TESTING=OFF`. The controlled tests use an interactive Windows desktop.
 
 ## License
 
