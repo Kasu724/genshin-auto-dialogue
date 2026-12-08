@@ -8,11 +8,9 @@
 
 namespace dialogue {
 
-inline constexpr UINT RunLimitMs = 120'000;
-
 class DialogueRun {
 public:
-    void Start(UINT interval_ms);
+    void Start(UINT interval_ms, std::optional<UINT> auto_stop_seconds);
     void Stop(std::wstring_view reason = {});
     void Tick();
 
@@ -24,7 +22,7 @@ private:
     std::optional<Target> target_;
     std::wstring status_ = L"Off";
     UINT interval_ms_ = 0;
-    ULONGLONG deadline_ = 0;
+    std::optional<ULONGLONG> deadline_;
     ULONGLONG next_tap_ = 0;
 };
 

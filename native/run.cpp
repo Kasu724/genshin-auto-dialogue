@@ -4,7 +4,7 @@
 
 namespace dialogue {
 
-void DialogueRun::Start(UINT interval_ms) {
+void DialogueRun::Start(UINT interval_ms, std::optional<UINT> auto_stop_seconds) {
     if (running()) {
         return;
     }
@@ -18,7 +18,8 @@ void DialogueRun::Start(UINT interval_ms) {
 
     interval_ms_ = interval_ms;
     const ULONGLONG now = GetTickCount64();
-    deadline_ = now + RunLimitMs;
+    deadline_.reset();
+    if (auto_stop_seconds) deadline_ = now + static_cast<ULONGLONG>(*auto_stop_seconds) * 1000;
     next_tap_ = now + interval_ms_;
     status_ = L"Running";
 }
@@ -38,8 +39,8 @@ void DialogueRun::Tick() {
     }
 
     const ULONGLONG now = GetTickCount64();
-    if (now >= deadline_) {
-        Stop(L"Two-minute limit reached");
+    if (deadline_ && now >= *deadline_) {
+        Stop(AutoStopReached);
         return;
     }
     if (now < next_tap_) {
@@ -57,7 +58,7 @@ void DialogueRun::Tick() {
 }
 
 UINT DialogueRun::NextDelay() const {
-    const ULONGLONG next = std::min(next_tap_, deadline_);
+    const ULONGLONG next = std::min(next_tap_, deadline_.value_or(next_tap_));
     const ULONGLONG now = GetTickCount64();
     return next > now ? static_cast<UINT>(next - now) : 1;
 }

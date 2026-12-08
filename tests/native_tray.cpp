@@ -166,24 +166,52 @@ void VerifyRepeats(HWND settings, HWND tray, const wchar_t* receiver_executable)
     };
     const HWND foreground = GetForegroundWindow();
     Check(foreground && foreground != window, "Separate receiver acquired foreground unexpectedly");
+    const HWND run_button = GetDlgItem(settings, IDC_RUN);
+    auto toggle_run = [tray] { Message(tray, WM_HOTKEY, 1, MAKELPARAM(Modifiers, VK_F11)); };
+    auto running = [run_button] { return Text(run_button) == L"Stop"; };
     Message(GetDlgItem(settings, IDC_INTERVAL), WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"120"));
-    Message(tray, WM_HOTKEY, 1, MAKELPARAM(Modifiers, VK_F11));
-    Check(Text(GetDlgItem(settings, IDC_RUN)) == L"Stop", "Start did not arm the native repeat loop");
+    toggle_run();
+    Check(running(), "Start did not arm the native repeat loop");
     Check(WaitFor([&] { return tap_count() >= 2; }), "Native repeat loop did not reach the separate receiver");
     Check(GetForegroundWindow() == foreground, "Foreground changed during the background repeat test");
 
-    Message(tray, WM_HOTKEY, 1, MAKELPARAM(Modifiers, VK_F11));
-    Check(Text(GetDlgItem(settings, IDC_RUN)) == L"Start", "Stop did not disarm the native repeat loop");
+    toggle_run();
+    Check(!running(), "Stop did not disarm the native repeat loop");
     const auto stopped_count = tap_count();
     Sleep(350);
     Check(tap_count() == stopped_count, "Receiver got another tap after Stop");
 
+    const HWND duration = GetDlgItem(settings, IDC_AUTO_STOP_SECONDS);
+    Message(duration, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"1"));
+    Message(duration, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"0"));
+    Message(settings, WM_COMMAND, MAKEWPARAM(IDC_AUTO_STOP_SECONDS, EN_KILLFOCUS), reinterpret_cast<LPARAM>(duration));
+    Check(Text(duration) == L"1", "An invalid duration did not restore the saved value");
+
+    const ULONGLONG timed_start = GetTickCount64();
+    toggle_run();
+    Check(running(), "The one-second run did not start");
+    ChangeCheckBox(settings, IDC_AUTO_STOP, false);
+    Check(!IsWindowEnabled(duration), "Turning off auto-stop should disable the duration field");
+    Check(WaitFor([&] { return !running(); }), "The active run lost its deadline after a settings edit");
+    Check(GetTickCount64() - timed_start >= 1000 &&
+              Text(GetDlgItem(settings, IDC_STATUS)).find(L"Auto-stop limit reached") != std::wstring::npos,
+          "The one-second run did not report its configured timeout");
+    Check(tap_count() > stopped_count, "The timed run stopped without sending any taps");
+
+    toggle_run();
+    Check(running(), "The run with auto-stop disabled did not start");
+    Sleep(1100);
+    const auto untimed_count = tap_count();
+    Check(running() && WaitFor([&] { return tap_count() > untimed_count; }),
+        "Turning off auto-stop did not allow taps past the saved duration");
+
     ShowWindowAsync(window, SW_SHOWMINNOACTIVE);
     Check(WaitFor([&] { return IsIconic(window) != FALSE; }), "Could not minimize the controlled receiver");
-    Message(tray, WM_HOTKEY, 1, MAKELPARAM(Modifiers, VK_F11));
-    Check(Text(GetDlgItem(settings, IDC_RUN)) == L"Start" && tap_count() == stopped_count,
-        "A minimized receiver was eligible for input");
-    std::cout << "Cross-process repeats, foreground preservation, Stop and minimized-target checks passed.\n";
+    Check(WaitFor([&] { return !running(); }), "An untimed run did not stop after minimizing the receiver");
+    const auto minimized_count = tap_count();
+    toggle_run();
+    Check(!running() && tap_count() == minimized_count, "A minimized receiver was eligible for input");
+    std::cout << "Cross-process repeats, foreground preservation, auto-stop, and target loss passed.\n";
 }
 
 void VerifyLifecycle(const wchar_t* executable, const wchar_t* receiver_executable) {
@@ -197,6 +225,9 @@ void VerifyLifecycle(const wchar_t* executable, const wchar_t* receiver_executab
         HWND tray = FindWindowFor(app.pid(), TrayWindowClass);
         Check(Text(GetDlgItem(settings, IDC_RUN)) == L"Start", "App did not start off");
         Check(Text(GetDlgItem(settings, IDC_INTERVAL)) == L"500", "Default interval was not restored");
+        const HWND duration = GetDlgItem(settings, IDC_AUTO_STOP_SECONDS);
+        Check(Message(GetDlgItem(settings, IDC_AUTO_STOP), BM_GETCHECK) == BST_CHECKED &&
+            IsWindowEnabled(duration) && Text(duration) == L"120", "Auto-stop should default to 120 seconds");
         Check(Message(GetDlgItem(settings, IDC_CLOSE_TRAY), BM_GETCHECK) == BST_CHECKED,
             "Close to tray should default to checked");
         Check(!RegisterHotKey(nullptr, 1, Modifiers, VK_F11), "App did not reserve the saved shortcut");
@@ -216,6 +247,8 @@ void VerifyLifecycle(const wchar_t* executable, const wchar_t* receiver_executab
 
         Message(GetDlgItem(settings, IDC_INTERVAL), WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"750"));
         Check(preferences.Read(L"IntervalMilliseconds") == 750, "Interval did not save");
+        Check(preferences.Read(L"AutoStopEnabled") == 0 && preferences.Read(L"AutoStopSeconds") == 1,
+            "Auto-stop preferences did not save");
         ChangeCheckBox(settings, IDC_LAUNCH_TRAY, true);
         ChangeCheckBox(settings, IDC_CLOSE_TRAY, false);
         Check(preferences.Read(L"LaunchInTray") == 1 && preferences.Read(L"CloseToTray") == 0,
@@ -235,6 +268,11 @@ void VerifyLifecycle(const wchar_t* executable, const wchar_t* receiver_executab
         Check(Text(GetDlgItem(settings, IDC_INTERVAL)) == L"750" &&
             Message(GetDlgItem(settings, IDC_CLOSE_TRAY), BM_GETCHECK) == BST_UNCHECKED,
             "Saved settings did not survive a relaunch");
+        const HWND duration = GetDlgItem(settings, IDC_AUTO_STOP_SECONDS);
+        Check(Message(GetDlgItem(settings, IDC_AUTO_STOP), BM_GETCHECK) == BST_UNCHECKED &&
+            !IsWindowEnabled(duration) && Text(duration) == L"1", "Auto-stop preferences did not survive a relaunch");
+        ChangeCheckBox(settings, IDC_AUTO_STOP, true);
+        Check(IsWindowEnabled(duration) && Text(duration) == L"1", "Re-enabling auto-stop should keep its duration");
         PostMessageW(settings, WM_SYSCOMMAND, SC_CLOSE, 0);
         Check(app.Exited(3000), "Relaunched test app did not quit");
     }

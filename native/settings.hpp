@@ -14,8 +14,10 @@ inline constexpr UINT ShortcutAlt = 0x00040000u;
 struct Preferences {
     bool launch_in_tray = false;
     bool close_to_tray = true;
+    bool auto_stop_enabled = true;
     UINT shortcut = ShortcutControl | ShortcutAlt | VK_F9;
     UINT interval_ms = 500;
+    UINT auto_stop_seconds = 120;
 };
 
 Preferences LoadPreferences();
@@ -54,15 +56,14 @@ private:
     void RestoreShortcutDisplay();
     void BeginCapture();
     void CancelCapture();
-    void SaveInterval();
-    void SaveBoolean(int control, const wchar_t* name, bool& value);
+    void SaveNumber(int control, bool losing_focus);
+    void SaveBoolean(int control, const wchar_t* name, bool& value, const wchar_t* error);
     void OnClose();
 
     HINSTANCE instance_;
     Preferences& preferences_;
     SettingsActions& actions_;
     HWND window_ = nullptr;
-    HWND interval_edit_ = nullptr;
     bool capturing_ = false;
     bool initializing_ = false;
     bool running_ = false;

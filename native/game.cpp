@@ -152,9 +152,9 @@ bool Revalidate(const Target& target, std::wstring& reason) {
     return false;
 }
 
-bool ReadyToSend(HWND foreground, ULONGLONG deadline, std::wstring& reason) {
-    if (GetTickCount64() >= deadline) {
-        reason = L"Two-minute limit reached";
+bool ReadyToSend(HWND foreground, std::optional<ULONGLONG> deadline, std::wstring& reason) {
+    if (deadline && GetTickCount64() >= *deadline) {
+        reason = AutoStopReached;
         return false;
     }
     if (GetForegroundWindow() != foreground) {
@@ -192,7 +192,8 @@ std::optional<Target> FindGameWindow(std::wstring& reason) {
     return std::nullopt;
 }
 
-bool TapGameWindow(const Target& target, ULONGLONG deadline, std::wstring& reason, HWND expected_foreground) {
+bool TapGameWindow(const Target& target, std::optional<ULONGLONG> deadline, std::wstring& reason,
+    HWND expected_foreground) {
     const HWND foreground = GetForegroundWindow();
     if (!foreground || (expected_foreground && foreground != expected_foreground)) {
         reason = L"The expected foreground window is unavailable";

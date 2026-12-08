@@ -5,8 +5,11 @@
 #include <windowsx.h>
 
 #include <array>
+#include <cerrno>
 #include <cstdlib>
 #include <iterator>
+#include <limits>
+#include <optional>
 #include <string>
 
 namespace dialogue {
@@ -14,6 +17,9 @@ namespace {
 // WinForms Keys bit flags: Shift=0x10000, Control=0x20000, Alt=0x40000.
 constexpr UINT kModifiers = ShortcutControl | ShortcutShift | ShortcutAlt;
 constexpr UINT kMaximumInterval = 119999;
+constexpr wchar_t kAutoStopEnabled[] = L"AutoStopEnabled";
+constexpr wchar_t kAutoStopSeconds[] = L"AutoStopSeconds";
+constexpr wchar_t kIntervalMilliseconds[] = L"IntervalMilliseconds";
 
 const wchar_t* RegistryPath() {
 #ifdef GENSHIN_DIALOGUE_TEST_TARGET
@@ -72,6 +78,19 @@ std::wstring KeyName(UINT key) {
 void SetCheck(HWND window, int control, bool checked) {
     CheckDlgButton(window, control, checked ? BST_CHECKED : BST_UNCHECKED);
 }
+
+std::optional<UINT> ReadPositiveNumber(HWND edit, UINT maximum) {
+    wchar_t text[32]{};
+    const auto capacity = static_cast<int>(std::size(text));
+    if (GetWindowTextLengthW(edit) >= capacity || !GetWindowTextW(edit, text, capacity) ||
+        text[0] < L'0' || text[0] > L'9') return std::nullopt;
+
+    wchar_t* end = nullptr;
+    errno = 0;
+    const unsigned long value = std::wcstoul(text, &end, 10);
+    if (errno == ERANGE || *end != L'\0' || value == 0 || value > maximum) return std::nullopt;
+    return static_cast<UINT>(value);
+}
 } // namespace
 
 Preferences LoadPreferences() {
@@ -79,9 +98,11 @@ Preferences LoadPreferences() {
     DWORD value = 0;
     if (ReadDword(L"LaunchInTray", value)) result.launch_in_tray = value == 1;
     if (ReadDword(L"CloseToTray", value)) result.close_to_tray = value != 0;
+    if (ReadDword(kAutoStopEnabled, value)) result.auto_stop_enabled = value != 0;
     if (ReadDword(L"Shortcut", value) && IsSupportedShortcut(value)) result.shortcut = value;
-    if (ReadDword(L"IntervalMilliseconds", value) && value >= 1 && value <= kMaximumInterval)
+    if (ReadDword(kIntervalMilliseconds, value) && value >= 1 && value <= kMaximumInterval)
         result.interval_ms = value;
+    if (ReadDword(kAutoStopSeconds, value) && value != 0) result.auto_stop_seconds = value;
     return result;
 }
 
@@ -206,25 +227,29 @@ INT_PTR SettingsWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
             if (HIWORD(wparam) == BN_CLICKED) capturing_ ? CancelCapture() : BeginCapture();
             return TRUE;
         case IDC_INTERVAL:
-            if (HIWORD(wparam) == EN_CHANGE) SaveInterval();
-            if (HIWORD(wparam) == EN_KILLFOCUS) {
-                wchar_t text[32]{};
-                GetWindowTextW(interval_edit_, text, static_cast<int>(std::size(text)));
-                wchar_t* end = nullptr;
-                const unsigned long value = wcstoul(text, &end, 10);
-                if (text[0] == L'\0' || end == text || *end != L'\0' || value < 1 || value > kMaximumInterval) {
-                    initializing_ = true;
-                    SetWindowTextW(interval_edit_, std::to_wstring(preferences_.interval_ms).c_str());
-                    initializing_ = false;
-                    SetNotice(L"Enter an interval from 1 to 119999 ms.");
-                }
+        case IDC_AUTO_STOP_SECONDS:
+            if (HIWORD(wparam) == EN_CHANGE || HIWORD(wparam) == EN_KILLFOCUS) {
+                SaveNumber(LOWORD(wparam), HIWORD(wparam) == EN_KILLFOCUS);
+            }
+            return TRUE;
+        case IDC_AUTO_STOP:
+            if (HIWORD(wparam) == BN_CLICKED) {
+                SaveBoolean(IDC_AUTO_STOP, kAutoStopEnabled, preferences_.auto_stop_enabled,
+                            L"Windows could not save the auto-stop setting.");
+                EnableWindow(GetDlgItem(window_, IDC_AUTO_STOP_SECONDS), preferences_.auto_stop_enabled);
             }
             return TRUE;
         case IDC_LAUNCH_TRAY:
-            if (HIWORD(wparam) == BN_CLICKED) SaveBoolean(IDC_LAUNCH_TRAY, L"LaunchInTray", preferences_.launch_in_tray);
+            if (HIWORD(wparam) == BN_CLICKED) {
+                SaveBoolean(IDC_LAUNCH_TRAY, L"LaunchInTray", preferences_.launch_in_tray,
+                            L"Windows could not save the startup setting.");
+            }
             return TRUE;
         case IDC_CLOSE_TRAY:
-            if (HIWORD(wparam) == BN_CLICKED) SaveBoolean(IDC_CLOSE_TRAY, L"CloseToTray", preferences_.close_to_tray);
+            if (HIWORD(wparam) == BN_CLICKED) {
+                SaveBoolean(IDC_CLOSE_TRAY, L"CloseToTray", preferences_.close_to_tray,
+                            L"Windows could not save the close setting.");
+            }
             return TRUE;
         case IDC_MINIMIZE:
             if (HIWORD(wparam) == BN_CLICKED) ShowWindow(window_, SW_HIDE);
@@ -255,8 +280,10 @@ INT_PTR SettingsWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
 
 void SettingsWindow::InitializeControls() {
     initializing_ = true;
-    interval_edit_ = GetDlgItem(window_, IDC_INTERVAL);
-    SetWindowTextW(interval_edit_, std::to_wstring(preferences_.interval_ms).c_str());
+    SetDlgItemTextW(window_, IDC_INTERVAL, std::to_wstring(preferences_.interval_ms).c_str());
+    SetDlgItemTextW(window_, IDC_AUTO_STOP_SECONDS, std::to_wstring(preferences_.auto_stop_seconds).c_str());
+    SetCheck(window_, IDC_AUTO_STOP, preferences_.auto_stop_enabled);
+    EnableWindow(GetDlgItem(window_, IDC_AUTO_STOP_SECONDS), preferences_.auto_stop_enabled);
     SetCheck(window_, IDC_LAUNCH_TRAY, preferences_.launch_in_tray);
     SetCheck(window_, IDC_CLOSE_TRAY, preferences_.close_to_tray);
     RestoreShortcutDisplay();
@@ -287,22 +314,38 @@ void SettingsWindow::CancelCapture() {
     RestoreShortcutDisplay();
 }
 
-void SettingsWindow::SaveInterval() {
-    wchar_t buffer[32]{};
-    GetWindowTextW(interval_edit_, buffer, static_cast<int>(std::size(buffer)));
-    if (buffer[0] == L'\0') return;
-    wchar_t* end = nullptr;
-    const unsigned long parsed = wcstoul(buffer, &end, 10);
-    if (end == buffer || *end != L'\0' || parsed < 1 || parsed > kMaximumInterval) return;
-    const DWORD value = static_cast<DWORD>(parsed);
-    if (value == preferences_.interval_ms) return;
-    if (SavePreference(L"IntervalMilliseconds", value)) {
-        preferences_.interval_ms = value;
+void SettingsWindow::SaveNumber(int control, bool losing_focus) {
+    const bool auto_stop = control == IDC_AUTO_STOP_SECONDS;
+    if (auto_stop && !preferences_.auto_stop_enabled) return;
+
+    UINT& saved = auto_stop ? preferences_.auto_stop_seconds : preferences_.interval_ms;
+    const auto value = ReadPositiveNumber(GetDlgItem(window_, control),
+        auto_stop ? std::numeric_limits<UINT>::max() : kMaximumInterval);
+    const wchar_t* notice = nullptr;
+    if (!value) {
+        if (!losing_focus) return;
+        notice = auto_stop ? L"Enter an auto-stop duration in whole seconds, at least 1."
+                           : L"Enter an interval from 1 to 119999 ms.";
+    } else if (*value == saved) {
+        return;
+    } else if (SavePreference(auto_stop ? kAutoStopSeconds : kIntervalMilliseconds, *value)) {
+        saved = *value;
         SetNotice(shortcut_issue_);
-    } else SetNotice(L"Windows could not save the tap interval.");
+        return;
+    } else {
+        notice = auto_stop ? L"Windows could not save the auto-stop duration."
+                           : L"Windows could not save the tap interval.";
+    }
+
+    if (losing_focus) {
+        initializing_ = true;
+        SetDlgItemTextW(window_, control, std::to_wstring(saved).c_str());
+        initializing_ = false;
+    }
+    SetNotice(notice);
 }
 
-void SettingsWindow::SaveBoolean(int control, const wchar_t* name, bool& value) {
+void SettingsWindow::SaveBoolean(int control, const wchar_t* name, bool& value, const wchar_t* error) {
     const bool candidate = IsDlgButtonChecked(window_, control) == BST_CHECKED;
     if (candidate == value) return;
     if (SavePreference(name, candidate ? 1u : 0u)) {
@@ -310,7 +353,7 @@ void SettingsWindow::SaveBoolean(int control, const wchar_t* name, bool& value) 
         SetNotice(shortcut_issue_);
     } else {
         SetCheck(window_, control, value);
-        SetNotice(name[0] == L'L' ? L"Windows could not save the startup setting." : L"Windows could not save the close setting.");
+        SetNotice(error);
     }
 }
 

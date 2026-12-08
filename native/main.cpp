@@ -157,7 +157,9 @@ private:
         if (run_.running()) {
             run_.Stop();
         } else {
-            run_.Start(preferences_.interval_ms);
+            const auto stop_after = preferences_.auto_stop_enabled
+                ? std::optional{preferences_.auto_stop_seconds} : std::nullopt;
+            run_.Start(preferences_.interval_ms, stop_after);
             ScheduleTap();
         }
         RefreshRun();
