@@ -2,11 +2,11 @@
 
 A lightweight Windows x64 tray app that advances Genshin Impact dialogue with the default **F** key while you work in another window. It runs without .NET or a separate C++ redistributable.
 
-**[Download the latest Windows x64 release](https://github.com/Kasu724/genshin-auto-dialogue/releases/latest)**
+**[Download GenshinDialogue.exe (Windows x64)](https://github.com/Kasu724/genshin-auto-dialogue/releases/latest/download/GenshinDialogue.exe)**
 
 ## Quick start
 
-1. Extract the ZIP and run `GenshinDialogue.exe`. If Genshin runs as administrator, launch the app at the same elevation.
+1. Run `GenshinDialogue.exe`. If Genshin runs as administrator, launch the app at the same elevation.
 2. Enter a dialogue in Genshin, then press **Ctrl+Alt+F9** or click **Start**. You can switch to another window and keep working there.
 3. Use the same shortcut or click **Stop** when the dialogue ends. F can select a highlighted response and interact with the world after dialogue.
 
