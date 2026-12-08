@@ -159,7 +159,7 @@ private:
         } else {
             const auto stop_after = preferences_.auto_stop_enabled
                 ? std::optional{preferences_.auto_stop_seconds} : std::nullopt;
-            run_.Start(preferences_.interval_ms, stop_after);
+            run_.Start(preferences_.interval_ms, preferences_.variation_percent, stop_after);
             ScheduleTap();
         }
         RefreshRun();

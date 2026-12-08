@@ -227,6 +227,7 @@ void VerifyLifecycle(const wchar_t* executable, const wchar_t* receiver_executab
             "Settings and the tray window should use the renamed app title");
         Check(Text(GetDlgItem(settings, IDC_RUN)) == L"Start", "App did not start off");
         Check(Text(GetDlgItem(settings, IDC_INTERVAL)) == L"500", "Default interval was not restored");
+        Check(Text(GetDlgItem(settings, IDC_VARIATION)) == L"15", "Variation should default to 15 percent");
         const HWND duration = GetDlgItem(settings, IDC_AUTO_STOP_SECONDS);
         Check(Message(GetDlgItem(settings, IDC_AUTO_STOP), BM_GETCHECK) == BST_CHECKED &&
             IsWindowEnabled(duration) && Text(duration) == L"300", "Auto-stop should default to 300 seconds");
@@ -249,6 +250,15 @@ void VerifyLifecycle(const wchar_t* executable, const wchar_t* receiver_executab
 
         Message(GetDlgItem(settings, IDC_INTERVAL), WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"750"));
         Check(preferences.Read(L"IntervalMilliseconds") == 750, "Interval did not save");
+        const HWND variation = GetDlgItem(settings, IDC_VARIATION);
+        Message(variation, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"100"));
+        Check(preferences.Read(L"VariationPercent") == 100, "Variation should accept 100 percent");
+        Message(variation, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"101"));
+        Message(settings, WM_COMMAND, MAKEWPARAM(IDC_VARIATION, EN_KILLFOCUS), reinterpret_cast<LPARAM>(variation));
+        Check(Text(variation) == L"100" && preferences.Read(L"VariationPercent") == 100,
+            "An invalid variation did not restore the saved value");
+        Message(variation, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"0"));
+        Check(preferences.Read(L"VariationPercent") == 0, "Variation should accept zero percent");
         Check(preferences.Read(L"AutoStopEnabled") == 0 && preferences.Read(L"AutoStopSeconds") == 1,
             "Auto-stop preferences did not save");
         ChangeCheckBox(settings, IDC_LAUNCH_TRAY, true);
@@ -268,6 +278,7 @@ void VerifyLifecycle(const wchar_t* executable, const wchar_t* receiver_executab
         Check(!IsWindowVisible(FindWindowFor(app.pid(), L"#32770")), "Launch directly to tray did not persist");
         const HWND settings = OpenSettings(app, tray);
         Check(Text(GetDlgItem(settings, IDC_INTERVAL)) == L"750" &&
+            Text(GetDlgItem(settings, IDC_VARIATION)) == L"0" &&
             Message(GetDlgItem(settings, IDC_CLOSE_TRAY), BM_GETCHECK) == BST_UNCHECKED,
             "Saved settings did not survive a relaunch");
         const HWND duration = GetDlgItem(settings, IDC_AUTO_STOP_SECONDS);

@@ -4,7 +4,7 @@
 
 namespace dialogue {
 
-void DialogueRun::Start(UINT interval_ms, std::optional<UINT> auto_stop_seconds) {
+void DialogueRun::Start(UINT interval_ms, UINT variation_percent, std::optional<UINT> auto_stop_seconds) {
     if (running()) {
         return;
     }
@@ -16,11 +16,13 @@ void DialogueRun::Start(UINT interval_ms, std::optional<UINT> auto_stop_seconds)
         return;
     }
 
-    interval_ms_ = interval_ms;
+    // Keep the range symmetric when 100% variation would allow a zero delay.
+    const UINT variation = std::min(interval_ms * variation_percent / 100, interval_ms - 1);
+    tap_delay_ = std::uniform_int_distribution<UINT>(interval_ms - variation, interval_ms + variation);
     const ULONGLONG now = GetTickCount64();
     deadline_.reset();
     if (auto_stop_seconds) deadline_ = now + static_cast<ULONGLONG>(*auto_stop_seconds) * 1000;
-    next_tap_ = now + interval_ms_;
+    next_tap_ = now + tap_delay_(random_);
     status_ = L"Running";
 }
 
@@ -54,7 +56,7 @@ void DialogueRun::Tick() {
     }
 
     // Schedule from the completed tap so delayed messages never cause catch-up taps.
-    next_tap_ = GetTickCount64() + interval_ms_;
+    next_tap_ = GetTickCount64() + tap_delay_(random_);
 }
 
 UINT DialogueRun::NextDelay() const {

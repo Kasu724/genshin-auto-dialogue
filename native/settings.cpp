@@ -18,10 +18,12 @@ namespace {
 // WinForms Keys bit flags: Shift=0x10000, Control=0x20000, Alt=0x40000.
 constexpr UINT kModifiers = ShortcutControl | ShortcutShift | ShortcutAlt;
 constexpr UINT kMaximumInterval = 119999;
+constexpr UINT kMaximumVariation = 100;
 constexpr UINT FitRunStatusMessage = WM_APP;
 constexpr wchar_t kAutoStopEnabled[] = L"AutoStopEnabled";
 constexpr wchar_t kAutoStopSeconds[] = L"AutoStopSeconds";
 constexpr wchar_t kIntervalMilliseconds[] = L"IntervalMilliseconds";
+constexpr wchar_t kVariationPercent[] = L"VariationPercent";
 
 const wchar_t* RegistryPath() {
 #ifdef GENSHIN_DIALOGUE_TEST_TARGET
@@ -81,7 +83,7 @@ void SetCheck(HWND window, int control, bool checked) {
     CheckDlgButton(window, control, checked ? BST_CHECKED : BST_UNCHECKED);
 }
 
-std::optional<UINT> ReadPositiveNumber(HWND edit, UINT maximum) {
+std::optional<UINT> ReadNumberInRange(HWND edit, UINT minimum, UINT maximum) {
     wchar_t text[32]{};
     const auto capacity = static_cast<int>(std::size(text));
     if (GetWindowTextLengthW(edit) >= capacity || !GetWindowTextW(edit, text, capacity) ||
@@ -90,7 +92,7 @@ std::optional<UINT> ReadPositiveNumber(HWND edit, UINT maximum) {
     wchar_t* end = nullptr;
     errno = 0;
     const unsigned long value = std::wcstoul(text, &end, 10);
-    if (errno == ERANGE || *end != L'\0' || value == 0 || value > maximum) return std::nullopt;
+    if (errno == ERANGE || *end != L'\0' || value < minimum || value > maximum) return std::nullopt;
     return static_cast<UINT>(value);
 }
 } // namespace
@@ -104,6 +106,8 @@ Preferences LoadPreferences() {
     if (ReadDword(L"Shortcut", value) && IsSupportedShortcut(value)) result.shortcut = value;
     if (ReadDword(kIntervalMilliseconds, value) && value >= 1 && value <= kMaximumInterval)
         result.interval_ms = value;
+    if (ReadDword(kVariationPercent, value) && value <= kMaximumVariation)
+        result.variation_percent = value;
     if (ReadDword(kAutoStopSeconds, value) && value != 0) result.auto_stop_seconds = value;
     return result;
 }
@@ -275,6 +279,7 @@ INT_PTR SettingsWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
             if (HIWORD(wparam) == BN_CLICKED) capturing_ ? CancelCapture() : BeginCapture();
             return TRUE;
         case IDC_INTERVAL:
+        case IDC_VARIATION:
         case IDC_AUTO_STOP_SECONDS:
             if (HIWORD(wparam) == EN_CHANGE || HIWORD(wparam) == EN_KILLFOCUS) {
                 SaveNumber(LOWORD(wparam), HIWORD(wparam) == EN_KILLFOCUS);
@@ -336,6 +341,7 @@ INT_PTR SettingsWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
 void SettingsWindow::InitializeControls() {
     initializing_ = true;
     SetDlgItemTextW(window_, IDC_INTERVAL, std::to_wstring(preferences_.interval_ms).c_str());
+    SetDlgItemTextW(window_, IDC_VARIATION, std::to_wstring(preferences_.variation_percent).c_str());
     SetDlgItemTextW(window_, IDC_AUTO_STOP_SECONDS, std::to_wstring(preferences_.auto_stop_seconds).c_str());
     SetCheck(window_, IDC_AUTO_STOP, preferences_.auto_stop_enabled);
     EnableWindow(GetDlgItem(window_, IDC_AUTO_STOP_SECONDS), preferences_.auto_stop_enabled);
@@ -373,28 +379,39 @@ void SettingsWindow::SaveNumber(int control, bool losing_focus) {
     const bool auto_stop = control == IDC_AUTO_STOP_SECONDS;
     if (auto_stop && !preferences_.auto_stop_enabled) return;
 
-    UINT& saved = auto_stop ? preferences_.auto_stop_seconds : preferences_.interval_ms;
-    const auto value = ReadPositiveNumber(GetDlgItem(window_, control),
-        auto_stop ? std::numeric_limits<UINT>::max() : kMaximumInterval);
+    struct NumberSetting {
+        UINT& saved;
+        const wchar_t* name;
+        UINT minimum;
+        UINT maximum;
+        const wchar_t* invalid_notice;
+        const wchar_t* save_error;
+    };
+    const NumberSetting interval{preferences_.interval_ms, kIntervalMilliseconds, 1, kMaximumInterval,
+        L"Enter an interval from 1 to 119999 ms.", L"Windows could not save the tap interval."};
+    const NumberSetting variation{preferences_.variation_percent, kVariationPercent, 0, kMaximumVariation,
+        L"Enter a whole percentage from 0 to 100.", L"Windows could not save the variation."};
+    const NumberSetting duration{preferences_.auto_stop_seconds, kAutoStopSeconds, 1, std::numeric_limits<UINT>::max(),
+        L"Enter an auto-stop duration in whole seconds, at least 1.", L"Windows could not save the auto-stop duration."};
+    const auto& setting = auto_stop ? duration : (control == IDC_VARIATION ? variation : interval);
+    const auto value = ReadNumberInRange(GetDlgItem(window_, control), setting.minimum, setting.maximum);
     const wchar_t* notice = nullptr;
     if (!value) {
         if (!losing_focus) return;
-        notice = auto_stop ? L"Enter an auto-stop duration in whole seconds, at least 1."
-                           : L"Enter an interval from 1 to 119999 ms.";
-    } else if (*value == saved) {
+        notice = setting.invalid_notice;
+    } else if (*value == setting.saved) {
         return;
-    } else if (SavePreference(auto_stop ? kAutoStopSeconds : kIntervalMilliseconds, *value)) {
-        saved = *value;
+    } else if (SavePreference(setting.name, *value)) {
+        setting.saved = *value;
         SetNotice(shortcut_issue_);
         return;
     } else {
-        notice = auto_stop ? L"Windows could not save the auto-stop duration."
-                           : L"Windows could not save the tap interval.";
+        notice = setting.save_error;
     }
 
     if (losing_focus) {
         initializing_ = true;
-        SetDlgItemTextW(window_, control, std::to_wstring(saved).c_str());
+        SetDlgItemTextW(window_, control, std::to_wstring(setting.saved).c_str());
         initializing_ = false;
     }
     SetNotice(notice);
